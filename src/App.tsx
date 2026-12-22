@@ -36,18 +36,21 @@ function normalize(old:any[]):Product[]{
 
 /* Reveal DUA ARAH: masuk viewport -> muncul smooth, keluar -> hilang smooth.
    Arah datang mengikuti posisi: dari bawah saat scroll turun, dari atas saat scroll naik. */
-function useReveal(dep:any){
+function useReveal(dep:any,once=false){
   useEffect(()=>{
     const els=[...document.querySelectorAll('.rv')];
     if(reduced()){els.forEach(e=>e.classList.add('in'));return}
     const io=new IntersectionObserver(es=>es.forEach(e=>{
       const el=e.target as HTMLElement;
-      if(e.isIntersecting){el.classList.remove('rv-above');el.classList.add('in')}
-      else{
+      if(e.isIntersecting){
+        el.classList.remove('rv-above');el.classList.add('in');
+        if(once)io.unobserve(el); // Admin: sekali muncul, menetap — scroll atas/bawah tidak hilang
+      }
+      else if(!once){
         el.classList.remove('in');
         el.classList.toggle('rv-above',e.boundingClientRect.bottom<innerHeight/2);
       }
-    }),{threshold:.08,rootMargin:'-4% 0px -6% 0px'});
+    }),once?{threshold:0,rootMargin:'0px 0px -2% 0px'}:{threshold:.08,rootMargin:'-4% 0px -6% 0px'});
     els.forEach(e=>io.observe(e));
     return()=>io.disconnect();
   },[dep]);
@@ -583,8 +586,18 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
       aria-label={waPick?'Tutup pilihan admin WhatsApp':'Chat WhatsApp, pilih admin Semarang atau Solo'}
       aria-expanded={!!waPick} aria-haspopup="dialog"
       onClick={()=>waPick?closeWa():openWa({city,mode:'chat'})}>
-      <span className="wa-float-icon wa-ic" aria-hidden>WA</span>
-      <span className="wa-float-icon wa-x" aria-hidden>✕</span>
+      <span className="wa-3d-wrap" aria-hidden>
+        <span className="wa-3d">
+          <span className="wa-float-icon wa-ic">
+            <svg viewBox="0 0 64 64" focusable="false">
+              <path className="wa-glyph-bubble" d="M32 6.5a25.5 25.5 0 0 0-21.8 39L6.5 57.5l12.4-3.6A25.5 25.5 0 1 0 32 6.5Z"/>
+              <path className="wa-glyph-phone" d="M23.1 18.7c.8-1.7 1.7-1.8 2.4-1.8h2c.7 0 1.6.2 2 1.6l1 3.3c.2.7 0 1.4-.5 2l-1.4 1.6c2.1 3.7 5 6.6 8.7 8.7l1.6-1.4c.6-.5 1.3-.7 2-.5l3.3 1c1.4.4 1.6 1.3 1.6 2v2c0 .7-.1 1.6-1.8 2.4-7 3.1-22.6-8.5-23.2-18.9-.1-1.7.6-3.3 1.7-4.4Z"/>
+            </svg>
+          </span>
+          <span className="wa-float-icon wa-x">✕</span>
+        </span>
+        <span className="wa-badge">1</span>
+      </span>
       {!waPick&&<span className="wa-float-label" aria-hidden>Chat Admin</span>}
     </button>
   </div>;
@@ -600,7 +613,7 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
   const [confirmDel,setConfirmDel]=useState<Product|null>(null);
   const list=products.filter((p:Product)=>(!q||(p.name+' '+p.cat+' '+p.sub+' '+p.desc).toLowerCase().includes(q.toLowerCase()))&&
     (cityFilter==='semua'||p[cityFilter].status==='tersedia'));
-  useReveal(list.length+'|'+q+'|'+cityFilter);
+  useReveal(list.length+'|'+q+'|'+cityFilter,true);
   const patch=(id:string,fn:(p:Product)=>Product)=>setProducts((ps:Product[])=>ps.map(p=>p.id===id?fn({...p,semarang:{...p.semarang},solo:{...p.solo}}):p));
   const setStatus=(p:Product,c:CityKey,s:StockStatus)=>{
     patch(p.id,x=>{x[c].status=s;return x});
