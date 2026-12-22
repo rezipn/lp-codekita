@@ -398,16 +398,25 @@ animation:waBadgePop 2.2s ease-in-out infinite;transition:opacity .3s,scale .35s
 .admin h1{font-size:40px;margin-bottom:10px}
 .admin-sub{color:var(--mut);line-height:1.65;max-width:760px}
 .admin-stats{grid-template-columns:repeat(4,1fr);margin:28px 0}
-.admin-settings{display:flex;gap:16px;flex-wrap:wrap;align-items:end;background:#fff;border:1px solid var(--line);
-border-radius:20px;padding:22px;margin-bottom:22px}
+.admin .wrap{max-width:1460px;padding:0 32px}
+.admin-settings{display:grid;grid-template-columns:minmax(180px,.85fr) minmax(240px,1.15fr) minmax(240px,1.15fr) auto;
+gap:18px;align-items:start;background:#fff;border:1px solid var(--line);
+border-radius:20px;padding:22px;margin-bottom:22px;box-shadow:0 12px 34px rgba(43,51,0,.05)}
 .admin-settings label,.modal label{display:flex;flex-direction:column;gap:7px;font-size:13.5px;font-weight:600}
-.admin-settings input{border-radius:12px}
+.set-field{display:flex;flex-direction:column;gap:7px;min-width:0;font-size:13.5px;font-weight:600}
+.set-label{display:flex;align-items:baseline;gap:5px;min-height:20px;line-height:1.35;white-space:nowrap}
+.set-label em{font-style:normal;font-weight:500;color:var(--mut);font-size:12px}
+.admin-settings input{border-radius:12px;width:100%;height:48px;padding:12px 16px}
+.admin-settings .set-hint{min-height:35px;max-width:none}
+.set-action .pill{height:48px;padding:11px 24px;white-space:nowrap}
 .admin-toolbar{justify-content:flex-start}
 .table-wrap{background:#fff;border:1px solid var(--line);border-radius:20px;overflow-x:auto;
-box-shadow:0 12px 34px rgba(43,51,0,.06)}
-table{width:100%;border-collapse:collapse;min-width:920px}
-th{font-size:12px;letter-spacing:.12em;text-align:left;color:var(--mut);padding:16px;border-bottom:1px solid var(--line)}
-td{padding:13px 16px;border-bottom:1px solid #efefe6;vertical-align:middle}
+box-shadow:0 12px 34px rgba(43,51,0,.06);scrollbar-gutter:stable}
+table{width:100%;border-collapse:collapse;min-width:1220px;table-layout:fixed}
+th{font-size:12px;letter-spacing:.12em;text-align:left;color:var(--mut);padding:16px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:13px 14px;border-bottom:1px solid #efefe6;vertical-align:middle}
+.col-product{width:36%}.col-status{width:14.5%}.col-price{width:11.5%}.col-actions{width:12%}
+td.col-actions-cell{white-space:nowrap}
 tbody tr{transition:background .3s}
 tbody tr:hover{background:#f7f9ec}
 td small{display:block;color:var(--mut);margin-top:3px}
@@ -419,10 +428,12 @@ td small{display:block;color:var(--mut);margin-top:3px}
 .pill-select.status.coming-soon{background:#fdf0cd;color:#7a5b00;border-color:#ecd27e}
 .pill-select.status.open{box-shadow:0 0 0 4px rgba(141,170,42,.2),0 12px 26px rgba(43,51,0,.16)}
 .pill-select.wide{width:100%;justify-content:flex-start;padding:12px 16px;font-size:14px}
-.price-input{width:130px;border-radius:10px;padding:9px 12px;transition:border-color .3s,box-shadow .3s}
+.price-input{width:100%;min-width:112px;border-radius:10px;padding:9px 12px;transition:border-color .3s,box-shadow .3s}
 .price-input:focus{border-color:var(--lime);box-shadow:0 0 0 4px rgba(141,170,42,.16)}
-.row-actions{display:flex;gap:8px}
-.admin-product{display:flex;gap:14px;align-items:center;min-width:280px}
+.row-actions{display:flex;gap:8px;flex-wrap:nowrap;justify-content:flex-end}
+.row-actions .pill{flex:none;white-space:nowrap}
+.admin-product{display:flex;gap:14px;align-items:center;min-width:0}
+.admin-product>div{min-width:0}
 .admin-thumb{flex:none;width:82px;padding:0;border-radius:14px;overflow:hidden;
 border:1px solid var(--line);transition:transform .35s var(--spring),box-shadow .35s,border-color .35s}
 .admin-thumb:hover{transform:translateY(-2px) scale(1.03);border-color:var(--lime);
@@ -593,6 +604,47 @@ a.wa-admin:hover .wa-admin-go{transform:translateX(4px);background:#25d366;color
   .upload-box{grid-template-columns:1fr}
   .upload-preview .art{height:170px}
   .modal{padding:22px}
+}
+
+/* Admin responsif: settings sejajar, tabel jadi card di mobile (Hapus utuh) */
+@media(max-width:1100px){
+  .admin-settings{grid-template-columns:1fr 1fr}
+  .set-action .pill{width:100%}
+}
+@media(max-width:860px){
+  .admin .wrap{padding:0 16px}
+  .admin h1{font-size:34px}
+  .table-wrap{overflow:visible;background:transparent;border:0;box-shadow:none;border-radius:0}
+  .table-wrap table{min-width:0;table-layout:auto;display:block}
+  .table-wrap colgroup,.table-wrap thead{display:none}
+  .table-wrap tbody{display:grid;gap:14px}
+  .table-wrap tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;background:#fff;
+    border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:0 12px 34px rgba(43,51,0,.06)}
+  .table-wrap td{display:block;border:0;padding:7px 0;min-width:0}
+  .table-wrap td:first-child{grid-column:1/-1;padding-bottom:12px;border-bottom:1px solid #efefe6}
+  .table-wrap td[data-label]::before{content:attr(data-label);display:block;font-size:11px;
+    letter-spacing:.1em;font-weight:700;color:var(--mut);text-transform:uppercase;margin-bottom:7px}
+  .table-wrap .pill-select.status{width:100%;justify-content:center;padding:11px 10px}
+  .table-wrap .price-input{min-width:0;height:44px}
+  .table-wrap td.col-actions-cell{grid-column:1/-1;padding-top:12px;border-top:1px solid #efefe6}
+  .table-wrap td.col-actions-cell::before{display:none}
+  .row-actions{justify-content:stretch}
+  .row-actions .pill{flex:1;padding:11px 18px}
+  .td-desc{max-width:none}
+}
+@media(max-width:640px){
+  .admin-settings{grid-template-columns:1fr;padding:18px}
+  .admin-settings .set-hint{min-height:0}
+  .set-label{white-space:normal}
+  .set-action .set-label{display:none}
+  .admin-stats{grid-template-columns:1fr 1fr}
+  .admin-head-in{gap:10px}
+  .admin-head .badge{order:3}
+}
+@media(max-width:420px){
+  .table-wrap tr{gap:6px 10px;padding:14px}
+  .table-wrap .pill-select.status{padding:11px 6px;font-size:12.5px}
+  .admin-thumb{width:72px}
 }
 
 /* Reduced motion: semua animasi mati, konten langsung tampil */

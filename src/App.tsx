@@ -702,14 +702,20 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
           .map(([n,t],i)=><div className="stat rv rv-zoom" key={t as string} style={{transitionDelay:(i*100)+'ms'}}><b>{n}</b><span>{t}</span></div>)}
       </div>
       <div className="admin-settings rv">
-        <label>Nama brand<input value={settings.brand} onChange={e=>setSettings({...settings,brand:e.target.value})}/></label>
-        <label>WhatsApp Admin Semarang (format 62…)<input value={settings.waSemarang} inputMode="tel" placeholder="62812…"
+        <label className="set-field"><span className="set-label">Nama brand</span>
+          <input value={settings.brand} onChange={e=>setSettings({...settings,brand:e.target.value})}/>
+          <small className="set-hint">Nama tampil di landing & bubble chat.</small></label>
+        <label className="set-field"><span className="set-label">WhatsApp Admin Semarang <em>(format 62…)</em></span>
+          <input value={settings.waSemarang} inputMode="tel" placeholder="62812…"
           onChange={e=>setSettings({...settings,waSemarang:e.target.value.replace(/[^0-9]/g,'')})}/>
           <small className="set-hint">Bubble chat pelanggan yang memilih Semarang masuk ke nomor ini.</small></label>
-        <label>WhatsApp Admin Solo (format 62…)<input value={settings.waSolo} inputMode="tel" placeholder="62812…"
+        <label className="set-field"><span className="set-label">WhatsApp Admin Solo <em>(format 62…)</em></span>
+          <input value={settings.waSolo} inputMode="tel" placeholder="62812…"
           onChange={e=>setSettings({...settings,waSolo:e.target.value.replace(/[^0-9]/g,'')})}/>
           <small className="set-hint">Bubble chat pelanggan yang memilih Solo masuk ke nomor ini.</small></label>
-        <button className="pill outline" onClick={()=>{if(confirm('Reset katalog ke data dummy awal?')){setProducts(SEED);say('Katalog direset ke dummy awal')}}}>Reset Data Dummy</button>
+        <div className="set-field set-action"><span className="set-label" aria-hidden="true">&nbsp;</span>
+          <button className="pill outline" onClick={()=>{if(confirm('Reset katalog ke data dummy awal?')){setProducts(SEED);say('Katalog direset ke dummy awal')}}}>Reset Data Dummy</button>
+          <small className="set-hint">Kembalikan katalog ke data dummy awal.</small></div>
       </div>
       <div className="toolbar admin-toolbar rv">
         <div className="search-pill">
@@ -726,6 +732,8 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
         <button className="pill dark" onClick={()=>openEdit(blank())}>+ Tambah Produk</button>
       </div>
       <div className="table-wrap rv"><table>
+        <colgroup><col className="col-product"/><col className="col-status"/><col className="col-price"/>
+          <col className="col-status"/><col className="col-price"/><col className="col-actions"/></colgroup>
         <thead><tr><th>Produk</th><th>Status Semarang</th><th>Harga Semarang</th><th>Status Solo</th><th>Harga Solo</th><th>Aksi</th></tr></thead>
         <tbody>{list.map((p:Product,i:number)=><tr key={p.id} className="row-anim" style={{animationDelay:(Math.min(i,14)*35)+'ms'}}>
           <td><div className="admin-product">
@@ -736,13 +744,13 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
             <div><b>{p.name}</b><small>{p.cat} · {p.sub} · /{p.unit}{p.image?' · gambar upload':' · ilustrasi SVG'}</small>
             <small className="td-desc">{p.desc}</small></div>
           </div></td>
-          <td>{statusSelect(p,'semarang')}</td>
-          <td><input className="price-input" type="number" min="0" value={p.semarang.price} aria-label={`Harga ${p.name} di Semarang`}
+          <td data-label="Status Semarang">{statusSelect(p,'semarang')}</td>
+          <td data-label="Harga Semarang"><input className="price-input" type="number" min="0" value={p.semarang.price} aria-label={`Harga ${p.name} di Semarang`}
             onChange={e=>patch(p.id,x=>{x.semarang.price=Number(e.target.value)||0;return x})}/></td>
-          <td>{statusSelect(p,'solo')}</td>
-          <td><input className="price-input" type="number" min="0" value={p.solo.price} aria-label={`Harga ${p.name} di Solo`}
+          <td data-label="Status Solo">{statusSelect(p,'solo')}</td>
+          <td data-label="Harga Solo"><input className="price-input" type="number" min="0" value={p.solo.price} aria-label={`Harga ${p.name} di Solo`}
             onChange={e=>patch(p.id,x=>{x.solo.price=Number(e.target.value)||0;return x})}/></td>
-          <td><div className="row-actions">
+          <td className="col-actions-cell" data-label="Aksi"><div className="row-actions">
             <button className="pill outline small" onClick={()=>openEdit(p)}>Edit</button>
             <button className="pill danger small" onClick={()=>setConfirmDel(p)}>Hapus</button>
           </div></td>
