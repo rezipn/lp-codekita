@@ -1,4 +1,5 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import {CITIES,SEED,STATUS_LABEL,type CityKey,type Product,type StockStatus} from './data';
 
 const rp=(n:number)=>'Rp'+Math.round(n||0).toLocaleString('id-ID');
@@ -81,6 +82,96 @@ function useScrollFx(){
     return()=>{removeEventListener('scroll',on);removeEventListener('resize',on);cancelAnimationFrame(raf)};
   },[]);
 }
+
+/* Dropdown CUSTOM selaras pill katalog — bukan <select> native yang kaku/biru.
+   Menu melayang (fixed + portal) supaya tidak kepotong toolbar/tabel/modal,
+   animasi pop + opsi stagger, chevron muter, keyboard ↑↓ Enter Esc. */
+type PillOption={value:string;label:string;icon?:string;tone?:string};
+function PillSelect({value,options,onChange,icon,ariaLabel,variant='',tone=''}:{
+  value:string;options:PillOption[];onChange:(v:string)=>void;icon?:string;
+  ariaLabel:string;variant?:string;tone?:string}){
+  const [open,setOpen]=useState(false);
+  const [closing,setClosing]=useState(false);
+  const [hi,setHi]=useState(()=>Math.max(0,options.findIndex(o=>o.value===value)));
+  const [pos,setPos]=useState({left:0,top:0,width:200,up:false});
+  const btn=useRef<HTMLButtonElement|null>(null);
+  const menu=useRef<HTMLDivElement|null>(null);
+  const sel=options.find(o=>o.value===value)||options[0];
+  const place=()=>{
+    const r=btn.current?.getBoundingClientRect();if(!r)return;
+    const w=Math.max(r.width,196);
+    const estH=options.length*46+16;
+    const up=r.bottom+estH+14>innerHeight&&r.top>estH+14;
+    setPos({left:Math.max(10,Math.min(r.left,innerWidth-w-10)),
+      top:up?r.top-estH-8:r.bottom+8,width:w,up});
+  };
+  const show=()=>{setHi(Math.max(0,options.findIndex(o=>o.value===value)));place();setClosing(false);setOpen(true)};
+  /* Menu ke atas: rapatkan ke tombol pakai tinggi menu asli, bukan estimasi */
+  useLayoutEffect(()=>{
+    if(!open||!pos.up||!menu.current||!btn.current)return;
+    const top=btn.current.getBoundingClientRect().top-menu.current.offsetHeight-8;
+    if(Math.abs(top-pos.top)>1)setPos(p=>({...p,top}));
+  },[open,pos.up,pos.top]);
+  const hide=()=>{if(!open)return;setClosing(true);window.setTimeout(()=>{setOpen(false);setClosing(false)},reduced()?0:150)};
+  const pick=(v:string)=>{onChange(v);hide();btn.current?.focus()};
+  useEffect(()=>{
+    if(!open)return;
+    const out=(e:PointerEvent)=>{
+      if(btn.current?.contains(e.target as Node)||menu.current?.contains(e.target as Node))return;
+      hide();
+    };
+    const close=()=>hide();
+    const openedAt=Date.now();
+    const onScroll=()=>{if(Date.now()-openedAt>350)hide()}; // abaikan sisa smooth-scroll saat baru dibuka
+    document.addEventListener('pointerdown',out);
+    addEventListener('resize',close);
+    addEventListener('scroll',onScroll,true);
+    return()=>{document.removeEventListener('pointerdown',out);
+      removeEventListener('resize',close);removeEventListener('scroll',onScroll,true)};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[open]);
+  const onKey=(e:React.KeyboardEvent)=>{
+    if(!open){
+      if(['ArrowDown','ArrowUp','Enter',' '].includes(e.key)){e.preventDefault();show()}
+      return;
+    }
+    if(e.key==='Escape'){e.preventDefault();hide()}
+    else if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>(h+1)%options.length)}
+    else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>(h-1+options.length)%options.length)}
+    else if(e.key==='Home'){e.preventDefault();setHi(0)}
+    else if(e.key==='End'){e.preventDefault();setHi(options.length-1)}
+    else if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(options[hi].value)}
+    else if(e.key==='Tab'){hide()}
+  };
+  return <>
+    <button type="button" ref={btn} aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open}
+      className={'pill-select '+variant+(tone?' '+tone:'')+(open?' open':'')}
+      onClick={()=>open?hide():show()} onKeyDown={onKey}>
+      {(icon||sel.icon)&&<span className={'ps-icon'+(sel.tone?' tone-'+sel.tone:'')} aria-hidden>{sel.icon||icon}</span>}
+      <span className="ps-label">{sel.label}</span>
+      <svg className="ps-chev" viewBox="0 0 24 24" aria-hidden><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    {open&&createPortal(
+      <div ref={menu} role="listbox" aria-label={ariaLabel}
+        className={'pill-menu'+(pos.up?' up':'')+(closing?' closing':'')}
+        style={{left:pos.left,top:pos.top,width:pos.width}}>
+        {options.map((o,i)=><button type="button" key={o.value} role="option"
+          aria-selected={o.value===value}
+          className={'pill-option'+(o.value===value?' sel':'')+(i===hi?' hi':'')}
+          style={{animationDelay:(i*45)+'ms'}}
+          onMouseEnter={()=>setHi(i)} onClick={()=>pick(o.value)}>
+          {o.icon&&<span className={'ps-icon'+(o.tone?' tone-'+o.tone:'')} aria-hidden>{o.icon}</span>}
+          <span>{o.label}</span>
+          {o.value===value&&<b className="ps-check" aria-hidden>✓</b>}
+        </button>)}
+      </div>,document.body)}
+  </>;
+}
+const STATUS_OPTIONS:PillOption[]=[
+  {value:'tersedia',label:'Tersedia',icon:'●',tone:'tersedia'},
+  {value:'sold-out',label:'Sold Out',icon:'✕',tone:'sold-out'},
+  {value:'coming-soon',label:'Coming Soon',icon:'◐',tone:'coming-soon'},
+];
 
 export default function App(){
   const [route,setRoute]=useState(()=>location.hash.replace(/^#\/?/,'')||'home');
@@ -267,15 +358,16 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
             onChange={e=>setQ(e.target.value)} aria-label="Cari produk"/>
           {q&&<button className="clear-q" aria-label="Hapus pencarian" onClick={()=>setQ('')}>✕</button>}
         </div>
-        <label className="select-pill"><span aria-hidden>↕</span>
-          <select value={sort} onChange={e=>setSort(e.target.value)} aria-label="Urutkan">
-            <option value="nama">Nama A–Z</option><option value="murah">Harga termurah</option><option value="mahal">Harga termahal</option>
-          </select></label>
-        <label className="select-pill"><span aria-hidden>●</span>
-          <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value as any)} aria-label="Filter status">
-            <option value="semua">Semua status</option><option value="tersedia">Tersedia</option>
-            <option value="sold-out">Sold Out</option><option value="coming-soon">Coming Soon</option>
-          </select></label>
+        <PillSelect ariaLabel="Urutkan" icon="↕" value={sort} onChange={setSort} options={[
+          {value:'nama',label:'Nama A–Z',icon:'↕'},
+          {value:'murah',label:'Harga termurah',icon:'↓'},
+          {value:'mahal',label:'Harga termahal',icon:'↑'},
+        ]}/>
+        <PillSelect ariaLabel="Filter status" value={statusFilter}
+          onChange={v=>setStatusFilter(v as 'semua'|StockStatus)} options={[
+          {value:'semua',label:'Semua status',icon:'●'},
+          ...STATUS_OPTIONS,
+        ]}/>
         <label className={'toggle-pill'+(onlyAvail?' on':'')}>
           <input type="checkbox" checked={onlyAvail} onChange={e=>setOnlyAvail(e.target.checked)}/>
           <span className="track" aria-hidden><i/></span>Hanya yang tersedia
@@ -420,13 +512,9 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
     say('Produk tersimpan');setEditing(null);
   };
   const statusSelect=(p:Product,c:CityKey)=>
-    <select className={'status-select '+p[c].status} value={p[c].status}
-      aria-label={`Status ${p.name} di ${c==='semarang'?'Semarang':'Solo'}`}
-      onChange={e=>setStatus(p,c,e.target.value as StockStatus)}>
-      <option value="tersedia">● Tersedia</option>
-      <option value="sold-out">✕ Sold Out</option>
-      <option value="coming-soon">◐ Coming Soon</option>
-    </select>;
+    <PillSelect variant="status" tone={p[c].status} value={p[c].status} options={STATUS_OPTIONS}
+      ariaLabel={`Status ${p.name} di ${c==='semarang'?'Semarang':'Solo'}`}
+      onChange={v=>setStatus(p,c,v as StockStatus)}/>;
   return <div className="admin">
     <header className="admin-head anim-drop"><div className="wrap admin-head-in">
       <a className="logo" href="#/home"><img src="logo.svg" alt=""/><b>{settings.brand} Admin</b></a>
@@ -455,10 +543,12 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
           <input type="search" placeholder="Cari produk di admin…" value={q} onChange={e=>setQ(e.target.value)} aria-label="Cari produk admin"/>
           {q&&<button className="clear-q" aria-label="Hapus pencarian" onClick={()=>setQ('')}>✕</button>}
         </div>
-        <label className="select-pill"><span aria-hidden>●</span>
-          <select value={cityFilter} onChange={e=>setCityFilter(e.target.value as any)} aria-label="Filter kota">
-            <option value="semua">Semua kota</option><option value="semarang">Tersedia di Semarang</option><option value="solo">Tersedia di Solo</option>
-          </select></label>
+        <PillSelect ariaLabel="Filter kota" value={cityFilter}
+          onChange={v=>setCityFilter(v as 'semua'|CityKey)} options={[
+          {value:'semua',label:'Semua kota',icon:'●'},
+          {value:'semarang',label:'Tersedia di Semarang',icon:'●',tone:'tersedia'},
+          {value:'solo',label:'Tersedia di Solo',icon:'●',tone:'tersedia'},
+        ]}/>
         <button className="pill dark" onClick={()=>setEditing(blank())}>+ Tambah Produk</button>
       </div>
       <div className="table-wrap rv"><table>
@@ -493,13 +583,11 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
         <label>Estimasi pengerjaan<input value={editing.eta} onChange={e=>setEditing({...editing,eta:e.target.value})}/></label>
       </div>
       {CITIES.map(c=><fieldset key={c.key}><legend>{c.label}</legend>
-        <label>Status di {c.label}
-          <select className={'status-select '+editing[c.key].status} value={editing[c.key].status}
-            onChange={e=>setEditing({...editing,[c.key]:{...editing[c.key],status:e.target.value as StockStatus}} as Product)}>
-            <option value="tersedia">● Tersedia</option>
-            <option value="sold-out">✕ Sold Out</option>
-            <option value="coming-soon">◐ Coming Soon</option>
-          </select></label>
+        <div className="modal-field">Status di {c.label}
+          <PillSelect variant="status wide" tone={editing[c.key].status} value={editing[c.key].status}
+            options={STATUS_OPTIONS} ariaLabel={`Status di ${c.label}`}
+            onChange={v=>setEditing({...editing,[c.key]:{...editing[c.key],status:v as StockStatus}} as Product)}/>
+        </div>
         <label>Harga mulai dari (Rp)<input type="number" min="0" value={editing[c.key].price}
           onChange={e=>setEditing({...editing,[c.key]:{...editing[c.key],price:Number(e.target.value)||0}} as Product)}/></label>
       </fieldset>)}
