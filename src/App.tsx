@@ -58,6 +58,39 @@ function useReveal(dep:any,once=false){
   },[dep]);
 }
 
+/* Angka hero count-up: 0 -> nilai akhir saat kartu terlihat, stagger per kartu.
+   Nilai berubah (admin edit status) -> animasi dari angka lama ke baru. */
+function CountUp({value,delay=0}:{value:number;delay?:number}){
+  const ref=useRef<HTMLSpanElement|null>(null);
+  const [shown,setShown]=useState(0);
+  const [started,setStarted]=useState(false);
+  const fromRef=useRef(0);
+  useEffect(()=>{
+    const el=ref.current;if(!el)return;
+    if(reduced()){setStarted(true);return}
+    const io=new IntersectionObserver(es=>es.forEach(e=>{
+      if(e.isIntersecting){setStarted(true);io.disconnect()}
+    }),{threshold:.4});
+    io.observe(el);return()=>io.disconnect();
+  },[]);
+  useEffect(()=>{
+    if(!started)return;
+    if(reduced()){setShown(value);fromRef.current=value;return}
+    const from=fromRef.current,to=value,dur=2200;let raf=0;
+    const t0=performance.now()+delay;
+    const tick=(now:number)=>{
+      const t=Math.min(1,Math.max(0,(now-t0)/dur));
+      const eased=1-Math.pow(1-t,3); // easeOutCubic: angka naik terlihat, melambat halus di akhir
+      const cur=Math.round(from+(to-from)*(t>=1?1:eased));
+      setShown(cur);
+      if(t<1)raf=requestAnimationFrame(tick);else fromRef.current=to;
+    };
+    raf=requestAnimationFrame(tick);
+    return()=>cancelAnimationFrame(raf);
+  },[started,value,delay]);
+  return <span ref={ref} className="count-num">{shown}</span>;
+}
+
 /* Indikator pill yang GESER mengikuti tombol aktif (toggle kota, chips, tabs) */
 function useSliding(active:number,dep:any){
   const box=useRef<HTMLDivElement|null>(null);
@@ -464,11 +497,11 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
         <div className="glass-row">
           {CITIES.map((c,i)=><div className="glass rv rv-zoom" key={c.key} style={{transitionDelay:(i*130)+'ms'}}>
             <small>TERSEDIA DI {c.label.toUpperCase()}</small>
-            <b>{countStatus(c.key,'tersedia')} produk</b>
+            <b><CountUp value={countStatus(c.key,'tersedia')} delay={750+i*180}/> produk</b>
             <span>dari {products.length} katalog · {countStatus(c.key,'sold-out')} sold out · {countStatus(c.key,'coming-soon')} coming soon<br/>{c.branch}</span>
             <button onClick={()=>{setCity(c.key);go('katalog')}}>Lihat di {c.label} →</button>
           </div>)}
-          <div className="glass rv rv-zoom" style={{transitionDelay:'260ms'}}><small>KATEGORI</small><b>{cats.length-1} kategori</b>
+          <div className="glass rv rv-zoom" style={{transitionDelay:'260ms'}}><small>KATEGORI</small><b><CountUp value={cats.length-1} delay={1110}/> kategori</b>
             <span>Print, stiker, banner, merchandise, packaging & offset</span>
             <button onClick={()=>go('katalog')}>Semua kategori →</button></div>
         </div>
