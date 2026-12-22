@@ -9,8 +9,16 @@ const HUES=['#eef3d8','#e9f0e2','#f5efdc','#e6efe9','#f1ead9','#eaf0f2'];
 const hue=(s:string)=>HUES[[...s].reduce((a,c)=>a+c.charCodeAt(0),0)%HUES.length];
 const reduced=()=>typeof matchMedia!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-type Settings={wa:string;brand:string};
-const DEF_SETTINGS:Settings={wa:'6281234567890',brand:'Codekita'};
+type Settings={brand:string;waSemarang:string;waSolo:string};
+const DEF_SETTINGS:Settings={brand:'Codekita',waSemarang:'6281234567890',waSolo:'6281234567891'};
+/* Migrasi settings lama (satu nomor wa) -> nomor per kota */
+function normalizeSettings(raw:any):Settings{
+  if(!raw||typeof raw!=='object')return DEF_SETTINGS;
+  return{brand:raw.brand||DEF_SETTINGS.brand,
+    waSemarang:String(raw.waSemarang||raw.wa||DEF_SETTINGS.waSemarang).replace(/[^0-9]/g,''),
+    waSolo:String(raw.waSolo||DEF_SETTINGS.waSolo).replace(/[^0-9]/g,'')};
+}
+const waNumber=(settings:Settings,city:CityKey)=>city==='semarang'?settings.waSemarang:settings.waSolo;
 const STATUS_ICON:Record<StockStatus,string>={tersedia:'●','sold-out':'✕','coming-soon':'◐'};
 
 /* Migrasi data lama (available:boolean) -> status, dan isi deskripsi yang belum ada */
@@ -176,7 +184,7 @@ const STATUS_OPTIONS:PillOption[]=[
 export default function App(){
   const [route,setRoute]=useState(()=>location.hash.replace(/^#\/?/,'')||'home');
   const [products,setProducts]=useState<Product[]>(()=>normalize(load<any[]>('lp-codekita-products-v1',[])));
-  const [settings,setSettings]=useState<Settings>(()=>load('lp-codekita-settings-v1',DEF_SETTINGS));
+  const [settings,setSettings]=useState<Settings>(()=>normalizeSettings(load<any>('lp-codekita-settings-v1',null)));
   const [toast,setToast]=useState('');
   useScrollFx();
   useEffect(()=>{const f=()=>{setRoute(location.hash.replace(/^#\/?/,'')||'home');window.scrollTo({top:0})};addEventListener('hashchange',f);return()=>removeEventListener('hashchange',f)},[]);
@@ -192,15 +200,19 @@ export default function App(){
   </>;
 }
 
-function waLink(settings:Settings,p:Product,city:CityKey){
-  const c=CITIES.find(x=>x.key===city)!;
-  const msg=`Halo ${settings.brand}, saya mau order *${p.name}* untuk lokasi ${c.label}. Harga katalog ${rp(p[city].price)}/${p.unit}. Mohon info ketersediaan dan cara ordernya. Terima kasih.`;
-  return `https://wa.me/${settings.wa.replace(/[^0-9]/g,'')}?text=${encodeURIComponent(msg)}`;
+/* Konteks bubble WA: produk (kalau dari kartu) + kota yang sedang dipilih pelanggan */
+type WaPick={product?:Product;city:CityKey;mode:'order'|'notify'|'chat'};
+function waMessage(settings:Settings,pick:WaPick,adminCity:CityKey){
+  const c=CITIES.find(x=>x.key===adminCity)!;
+  const p=pick.product;
+  if(!p)return `Halo Admin ${c.label} ${settings.brand}, saya mau tanya katalog percetakan untuk lokasi ${c.label}. Mohon infonya ya. Terima kasih.`;
+  const st=p[adminCity];
+  if(st.status==='coming-soon')
+    return `Halo Admin ${c.label} ${settings.brand}, saya tertarik dengan *${p.name}* di ${c.label} yang statusnya Coming Soon. Harga katalog ${rp(st.price)}/${p.unit}. Tolong kabari saya kalau sudah tersedia ya. Terima kasih.`;
+  return `Halo Admin ${c.label} ${settings.brand}, saya mau order *${p.name}* untuk lokasi ${c.label}. Harga katalog ${rp(st.price)}/${p.unit}, status ${STATUS_LABEL[st.status]}. Mohon info ketersediaan dan cara ordernya. Terima kasih.`;
 }
-function waNotify(settings:Settings,p:Product,city:CityKey){
-  const c=CITIES.find(x=>x.key===city)!;
-  const msg=`Halo ${settings.brand}, saya tertarik dengan *${p.name}* di ${c.label} yang statusnya Coming Soon. Tolong kabari saya kalau sudah tersedia ya. Terima kasih.`;
-  return `https://wa.me/${settings.wa.replace(/[^0-9]/g,'')}?text=${encodeURIComponent(msg)}`;
+function waAdminLink(settings:Settings,pick:WaPick,adminCity:CityKey){
+  return `https://wa.me/${waNumber(settings,adminCity).replace(/[^0-9]/g,'')}?text=${encodeURIComponent(waMessage(settings,pick,adminCity))}`;
 }
 
 /* Sample gambar SVG per kategori produk */
@@ -265,12 +277,89 @@ function Art({p,status}:{p:Product;status?:StockStatus}){
   </div>;
 }
 
+
+/* Bubble chat WA: konfirmasi produk dulu, lalu pelanggan pilih Admin Semarang / Solo.
+   Animasi buka/tutup smooth (scale+fade+slide dari tombol), pilihan stagger satu-satu. */
+function WaBubble({settings,pick,closing,onClose}:
+  {settings:Settings;pick:WaPick;closing:boolean;onClose:()=>void}){
+  const prod=pick.product;
+  const head=prod
+    ? (pick.mode==='notify'?'Mau dikabari saat produk ini ready?':'Konfirmasi produk dulu ya kak')
+    : 'Halo kak, mau tanya / order?';
+  const body=prod
+    ? 'Pilih admin sesuai lokasimu — pesan WhatsApp-nya sudah terisi nama produk, kota, dan harga katalog.'
+    : 'Pilih admin sesuai lokasimu, biar langsung dibalas cabang terdekat.';
+  return <>
+    <div className={'wa-backdrop'+(closing?' closing':'')} onClick={onClose} aria-hidden/>
+    <div className={'wa-bubble'+(closing?' closing':'')} role="dialog" aria-modal="false"
+      aria-label="Pilih admin WhatsApp Semarang atau Solo">
+      <div className="wa-bubble-head wa-item" style={{animationDelay:'0ms'}}>
+        <span className="wa-avatar" aria-hidden>WA</span>
+        <div><b>{settings.brand}</b><small><i className="wa-dot"/>Admin Semarang & Solo siap bantu</small></div>
+        <button type="button" className="wa-close" aria-label="Tutup" onClick={onClose}>✕</button>
+      </div>
+      <div className="wa-bubble-body">
+        <div className="wa-msg wa-item" style={{animationDelay:'90ms'}}>
+          <b>{head}</b><span>{body}</span>
+        </div>
+        {prod&&<div className="wa-product wa-item" style={{animationDelay:'190ms'}}>
+          <Art p={prod} status={prod[pick.city].status}/>
+          <div><small>{prod.cat} · {pick.city==='semarang'?'Semarang':'Solo'}</small>
+            <b>{prod.name}</b>
+            <span>{rp(prod[pick.city].price)}/{prod.unit} · {STATUS_LABEL[prod[pick.city].status]}</span></div>
+        </div>}
+        <div className="wa-admins">
+          {CITIES.map((c,i)=>{
+            const st=prod?.[c.key];
+            const soldOut=st?.status==='sold-out';
+            const soon=st?.status==='coming-soon';
+            const rec=pick.city===c.key;
+            const inner=<>
+              <span className="wa-admin-ava" aria-hidden>{c.key==='semarang'?'SMG':'SLO'}</span>
+              <span className="wa-admin-text">
+                <b>Admin {c.label}{rec&&<em className="wa-rec">Pilihan kotamu</em>}</b>
+                <small>{c.branch}</small>
+                {prod&&st&&<small className={'wa-admin-status '+st.status}>
+                  {STATUS_ICON[st.status]} {STATUS_LABEL[st.status]} · {rp(st.price)}/{prod.unit}</small>}
+              </span>
+              <span className="wa-admin-go" aria-hidden>{soldOut?'✕':'→'}</span>
+            </>;
+            const cls='wa-admin wa-item'+(rec?' rec':'')+(soldOut?' disabled':'');
+            const delay={animationDelay:((prod?300:210)+i*130)+'ms'};
+            return soldOut
+              ? <div key={c.key} className={cls} style={delay} aria-disabled="true"
+                  title={`Sold Out di ${c.label}`}>{inner}</div>
+              : <a key={c.key} className={cls} style={delay}
+                  href={waAdminLink(settings,pick,c.key)} target="_blank" rel="noreferrer"
+                  aria-label={`Chat Admin ${c.label}${prod?` tentang ${prod.name}`:''}${soon?', kabari saat ready':''}`}
+                  onClick={onClose}>{inner}</a>;
+          })}
+        </div>
+        <small className="wa-note wa-item" style={{animationDelay:(prod?'580':'470')+'ms'}}>
+          Nomor contoh demo — admin bisa mengganti nomor Semarang & Solo di halaman Admin.
+        </small>
+      </div>
+    </div>
+  </>;
+}
+
 function Landing({products,settings}:{products:Product[];settings:Settings}){
   const [city,setCity]=useState<CityKey>('semarang');
   const [q,setQ]=useState('');const [cat,setCat]=useState('Semua');
   const [onlyAvail,setOnlyAvail]=useState(false);const [sort,setSort]=useState('nama');
   const [statusFilter,setStatusFilter]=useState<'semua'|StockStatus>('semua');
   const [tab,setTab]=useState(0);const [menu,setMenu]=useState(false);
+  const [waPick,setWaPick]=useState<WaPick|null>(null);
+  const [waClosing,setWaClosing]=useState(false);
+  const waTimer=useRef(0);
+  const openWa=(pick:WaPick)=>{window.clearTimeout(waTimer.current);setWaClosing(false);setWaPick(pick)};
+  const closeWa=()=>{if(!waPick||waClosing)return;setWaClosing(true);
+    waTimer.current=window.setTimeout(()=>{setWaPick(null);setWaClosing(false)},reduced()?0:340)};
+  useEffect(()=>{if(!waPick)return;
+    const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')closeWa()};
+    addEventListener('keydown',onKey);return()=>removeEventListener('keydown',onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[waPick,waClosing]);
   const cats=useMemo(()=>['Semua',...new Set(products.map(p=>p.cat))],[products]);
   const list=useMemo(()=>{
     let l=products.filter(p=>(cat==='Semua'||p.cat===cat)
@@ -289,7 +378,7 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
   const tabs=[
     {t:'Katalog Lengkap',h:'Semua produk, satu halaman',d:'59 produk percetakan dari print A3+ sampai packaging, lengkap dengan deskripsi, harga, dan status per kota.',items:products.slice(0,4)},
     {t:'Cek Ketersediaan',h:'Tersedia, Sold Out, atau Coming Soon?',d:'Pilih Semarang atau Solo — status tiap produk langsung berubah mengikuti data admin cabang.',items:products.slice(14,18)},
-    {t:'Order via WhatsApp',h:'Klik, chat, beres',d:'Tombol order membuka WhatsApp dengan pesan produk, kota, dan harga yang sudah terisi.',items:products.slice(32,36)},
+    {t:'Order via WhatsApp',h:'Klik, chat, beres',d:'Klik order, pilih Admin Semarang atau Solo di bubble chat — pesan produk, kota, dan harga sudah terisi.',items:products.slice(32,36)},
   ];
   const tabSlide=useSliding(tab,tabs.length);
   const cityLabel=city==='semarang'?'Semarang':'Solo';
@@ -325,7 +414,7 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
           <p className="hero-in" style={{animationDelay:'.45s'}}>Lihat semua produk, cek status ketersediaan dan harga di kotamu, lalu order langsung lewat WhatsApp. Tanpa ribet, tanpa nunggu dibalas katalog.</p>
           <div className="hero-btns hero-in" style={{animationDelay:'.58s'}}>
             <button className="pill white" onClick={()=>go('katalog')}>→ Jelajahi Katalog</button>
-            <a className="pill outline-light" href={`https://wa.me/${settings.wa.replace(/[^0-9]/g,'')}`} target="_blank" rel="noreferrer">Chat WhatsApp</a>
+            <button className="pill outline-light" onClick={()=>openWa({city,mode:'chat'})}>Chat WhatsApp</button>
           </div>
           <small className="demo-note hero-in" style={{animationDelay:'.7s'}}>DEMO · DATA DUMMY — harga & status contoh, dikelola dari halaman Admin.</small>
         </div>
@@ -404,9 +493,9 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
             </div>
             <div className="price-row"><div><small>Mulai dari</small><b>{rp(st.price)}<span>/{p.unit}</span></b></div></div>
             {st.status==='tersedia'
-              ? <a className="pill wa" href={waLink(settings,p,city)} target="_blank" rel="noreferrer">Order via WhatsApp</a>
+              ? <button className="pill wa" onClick={()=>openWa({product:p,city,mode:'order'})}>Order via WhatsApp</button>
               : st.status==='coming-soon'
-              ? <a className="pill soon-btn" href={waNotify(settings,p,city)} target="_blank" rel="noreferrer">◐ Kabari Saya Saat Ready</a>
+              ? <button className="pill soon-btn" onClick={()=>openWa({product:p,city,mode:'notify'})}>◐ Kabari Saya Saat Ready</button>
               : p[other].status==='tersedia'
               ? <button className="pill outline" onClick={()=>setCity(other)}>Lihat di {otherLabel} →</button>
               : <button className="pill disabled" disabled>Sold Out</button>}
@@ -446,7 +535,7 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
       <ol className="steps">
         {[['Pilih kota','Semarang atau Solo — harga dan status ketersediaan menyesuaikan cabang terdekatmu.'],
           ['Temukan produk','Cari atau saring per kategori dan status, cek badge Tersedia / Sold Out / Coming Soon dan harga mulai dari.'],
-          ['Klik Order via WhatsApp','Pesan otomatis terisi nama produk, kota, dan harga katalog. Tinggal kirim.'],
+          ['Pilih admin di bubble chat','Klik Order via WhatsApp, lalu pilih Admin Semarang atau Admin Solo sesuai lokasimu. Pesan produk, kota, dan harga otomatis terisi.'],
           ['Konfirmasi & produksi','Admin cabang konfirmasi detail, file desain, dan jadwal ambil atau kirim.']]
           .map(([t,d],i)=><li className="rv rv-right" key={t} style={{transitionDelay:(i*110)+'ms'}}>
             <small>LANGKAH 0{i+1}</small><h3>{t}</h3><p>{d}</p></li>)}
@@ -473,9 +562,9 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
     <section className="cta" id="kontak"><div className="wrap cta-in">
       <div className="rv rv-left"><span className="eyebrow light">MULAI SEKARANG</span>
         <h2>Keputusan cerdas berikutnya dimulai di sini.</h2>
-        <p>Chat admin cabang untuk konfirmasi ketersediaan, kirim file desain, dan jadwal produksi.</p></div>
+        <p>Pilih Admin Semarang atau Admin Solo untuk konfirmasi ketersediaan, kirim file desain, dan jadwal produksi.</p></div>
       <div className="cta-btns rv rv-right">
-        <a className="pill white" href={`https://wa.me/${settings.wa.replace(/[^0-9]/g,'')}`} target="_blank" rel="noreferrer">Chat WhatsApp</a>
+        <button className="pill white" onClick={()=>openWa({city,mode:'chat'})}>Chat WhatsApp</button>
         <button className="pill outline-light" onClick={()=>go('katalog')}>Lihat Katalog</button>
       </div>
     </div></section>
@@ -487,9 +576,17 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
       <div className="rv" style={{transitionDelay:'180ms'}}><h4>Kota</h4>{CITIES.map(c=><button key={c.key} onClick={()=>{setCity(c.key);go('katalog')}}>{c.label} — {c.branch}</button>)}</div>
       <div className="rv" style={{transitionDelay:'270ms'}}><h4>Platform</h4><button onClick={()=>go('fitur')}>Fitur</button><button onClick={()=>go('cara')}>Cara Order</button><a href="#/admin">Admin Katalog</a></div>
     </div>
-    <div className="wrap foot-bottom"><span>© 2026 {settings.brand} · Demo, data dummy</span><span>Nomor WhatsApp contoh — ganti di Admin</span></div>
+    <div className="wrap foot-bottom"><span>© 2026 {settings.brand} · Demo, data dummy</span><span>Nomor WhatsApp Admin Semarang & Solo contoh — ganti di Admin</span></div>
     </footer>
-    <a className="wa-float" href={`https://wa.me/${settings.wa.replace(/[^0-9]/g,'')}`} target="_blank" rel="noreferrer" aria-label="Chat WhatsApp">WA</a>
+    {waPick&&<WaBubble settings={settings} pick={waPick} closing={waClosing} onClose={closeWa}/>}
+    <button type="button" className={'wa-float'+(waPick?' open':'')}
+      aria-label={waPick?'Tutup pilihan admin WhatsApp':'Chat WhatsApp, pilih admin Semarang atau Solo'}
+      aria-expanded={!!waPick} aria-haspopup="dialog"
+      onClick={()=>waPick?closeWa():openWa({city,mode:'chat'})}>
+      <span className="wa-float-icon wa-ic" aria-hidden>WA</span>
+      <span className="wa-float-icon wa-x" aria-hidden>✕</span>
+      {!waPick&&<span className="wa-float-label" aria-hidden>Chat Admin</span>}
+    </button>
   </div>;
 }
 
@@ -538,8 +635,12 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
       </div>
       <div className="admin-settings rv">
         <label>Nama brand<input value={settings.brand} onChange={e=>setSettings({...settings,brand:e.target.value})}/></label>
-        <label>Nomor WhatsApp order (format 62…)<input value={settings.wa} inputMode="tel"
-          onChange={e=>setSettings({...settings,wa:e.target.value.replace(/[^0-9]/g,'')})}/></label>
+        <label>WhatsApp Admin Semarang (format 62…)<input value={settings.waSemarang} inputMode="tel" placeholder="62812…"
+          onChange={e=>setSettings({...settings,waSemarang:e.target.value.replace(/[^0-9]/g,'')})}/>
+          <small className="set-hint">Bubble chat pelanggan yang memilih Semarang masuk ke nomor ini.</small></label>
+        <label>WhatsApp Admin Solo (format 62…)<input value={settings.waSolo} inputMode="tel" placeholder="62812…"
+          onChange={e=>setSettings({...settings,waSolo:e.target.value.replace(/[^0-9]/g,'')})}/>
+          <small className="set-hint">Bubble chat pelanggan yang memilih Solo masuk ke nomor ini.</small></label>
         <button className="pill outline" onClick={()=>{if(confirm('Reset katalog ke data dummy awal?')){setProducts(SEED);say('Katalog direset ke dummy awal')}}}>Reset Data Dummy</button>
       </div>
       <div className="toolbar admin-toolbar rv">
