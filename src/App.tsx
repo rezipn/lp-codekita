@@ -58,7 +58,7 @@ function useReveal(dep:any,once=false){
   },[dep]);
 }
 
-/* Angka hero count-up: 0 -> nilai akhir saat kartu terlihat, stagger per kartu.
+/* Angka hero & dashboard admin count-up: 0 -> nilai akhir saat kartu terlihat, stagger per kartu.
    Nilai berubah (admin edit status) -> animasi dari angka lama ke baru. */
 function CountUp({value,delay=0}:{value:number;delay?:number}){
   const ref=useRef<HTMLSpanElement|null>(null);
@@ -732,7 +732,7 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
           [products.filter((p:Product)=>p.semarang.status==='tersedia').length,'Tersedia di Semarang'],
           [products.filter((p:Product)=>p.solo.status==='tersedia').length,'Tersedia di Solo'],
           [products.filter((p:Product)=>p.semarang.status!=='tersedia'||p.solo.status!=='tersedia').length,'Ada status Sold Out / Coming Soon']]
-          .map(([n,t],i)=><div className="stat rv rv-zoom" key={t as string} style={{transitionDelay:(i*100)+'ms'}}><b>{n}</b><span>{t}</span></div>)}
+          .map(([n,t],i)=><div className="stat rv rv-zoom" key={t as string} style={{transitionDelay:(i*100)+'ms'}}><b><CountUp value={n as number} delay={150+i*180}/></b><span>{t}</span></div>)}
       </div>
       <div className="admin-settings rv">
         <label className="set-field"><span className="set-label">Nama brand</span>
