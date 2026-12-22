@@ -1,33 +1,99 @@
-import {Fragment,useEffect,useMemo,useState} from 'react';
-import {CITIES,SEED,type CityKey,type Product} from './data';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {CITIES,SEED,STATUS_LABEL,type CityKey,type Product,type StockStatus} from './data';
 
 const rp=(n:number)=>'Rp'+Math.round(n||0).toLocaleString('id-ID');
 const load=<T,>(k:string,d:T):T=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}};
 const save=(k:string,v:any)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const HUES=['#eef3d8','#e9f0e2','#f5efdc','#e6efe9','#f1ead9','#eaf0f2'];
 const hue=(s:string)=>HUES[[...s].reduce((a,c)=>a+c.charCodeAt(0),0)%HUES.length];
+const reduced=()=>typeof matchMedia!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 type Settings={wa:string;brand:string};
 const DEF_SETTINGS:Settings={wa:'6281234567890',brand:'Codekita'};
+const STATUS_ICON:Record<StockStatus,string>={tersedia:'●','sold-out':'✕','coming-soon':'◐'};
 
+/* Migrasi data lama (available:boolean) -> status, dan isi deskripsi yang belum ada */
+function normalize(old:any[]):Product[]{
+  if(!old.length)return SEED;
+  return old.map(p=>{
+    const seed=SEED.find(s=>s.id===p.id);
+    const city=(c:CityKey)=>({
+      status:(p[c]?.status||(p[c]?.available?'tersedia':seed?.[c].status||'sold-out')) as StockStatus,
+      price:Number(p[c]?.price??seed?.[c].price??0),
+    });
+    return {...seed,...p,desc:p.desc||seed?.desc||'',semarang:city('semarang'),solo:city('solo')};
+  });
+}
+
+/* Reveal DUA ARAH: masuk viewport -> muncul smooth, keluar -> hilang smooth.
+   Arah datang mengikuti posisi: dari bawah saat scroll turun, dari atas saat scroll naik. */
 function useReveal(dep:any){
   useEffect(()=>{
-    const els=document.querySelectorAll('.rv:not(.in)');
-    const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});
-    els.forEach(e=>io.observe(e));return()=>io.disconnect();
+    const els=[...document.querySelectorAll('.rv')];
+    if(reduced()){els.forEach(e=>e.classList.add('in'));return}
+    const io=new IntersectionObserver(es=>es.forEach(e=>{
+      const el=e.target as HTMLElement;
+      if(e.isIntersecting){el.classList.remove('rv-above');el.classList.add('in')}
+      else{
+        el.classList.remove('in');
+        el.classList.toggle('rv-above',e.boundingClientRect.bottom<innerHeight/2);
+      }
+    }),{threshold:.08,rootMargin:'-4% 0px -6% 0px'});
+    els.forEach(e=>io.observe(e));
+    return()=>io.disconnect();
   },[dep]);
+}
+
+/* Indikator pill yang GESER mengikuti tombol aktif (toggle kota, chips, tabs) */
+function useSliding(active:number,dep:any){
+  const box=useRef<HTMLDivElement|null>(null);
+  const items=useRef<(HTMLButtonElement|null)[]>([]);
+  const [ind,setInd]=useState<any>({opacity:0});
+  const measure=()=>{
+    const el=items.current[active];if(!el)return;
+    setInd({opacity:1,width:el.offsetWidth,height:el.offsetHeight,
+      transform:`translate(${el.offsetLeft}px,${el.offsetTop}px)`});
+  };
+  useLayoutEffect(measure,[active,dep]);
+  useEffect(()=>{
+    addEventListener('resize',measure);
+    const t=setTimeout(measure,380); // setelah font/layout settle
+    return()=>{removeEventListener('resize',measure);clearTimeout(t)};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[active,dep]);
+  return{box,items,ind};
+}
+
+/* Progress bar scroll + parallax hero halus */
+function useScrollFx(){
+  useEffect(()=>{
+    let raf=0;
+    const on=()=>{
+      cancelAnimationFrame(raf);
+      raf=requestAnimationFrame(()=>{
+        const max=document.documentElement.scrollHeight-innerHeight;
+        const p=max>0?Math.min(1,scrollY/max):0;
+        document.documentElement.style.setProperty('--progress',String(p));
+        if(!reduced())document.documentElement.style.setProperty('--scroll',String(Math.min(scrollY,900)));
+      });
+    };
+    on();addEventListener('scroll',on,{passive:true});addEventListener('resize',on);
+    return()=>{removeEventListener('scroll',on);removeEventListener('resize',on);cancelAnimationFrame(raf)};
+  },[]);
 }
 
 export default function App(){
   const [route,setRoute]=useState(()=>location.hash.replace(/^#\/?/,'')||'home');
-  const [products,setProducts]=useState<Product[]>(()=>{const old=load<Product[]>('lp-codekita-products-v1',[]);return old.length?old:SEED});
+  const [products,setProducts]=useState<Product[]>(()=>normalize(load<any[]>('lp-codekita-products-v1',[])));
   const [settings,setSettings]=useState<Settings>(()=>load('lp-codekita-settings-v1',DEF_SETTINGS));
   const [toast,setToast]=useState('');
+  useScrollFx();
   useEffect(()=>{const f=()=>{setRoute(location.hash.replace(/^#\/?/,'')||'home');window.scrollTo({top:0})};addEventListener('hashchange',f);return()=>removeEventListener('hashchange',f)},[]);
   useEffect(()=>save('lp-codekita-products-v1',products),[products]);
   useEffect(()=>save('lp-codekita-settings-v1',settings),[settings]);
   const say=(m:string)=>{setToast(m);window.setTimeout(()=>setToast(''),2600)};
   return <>
+    <div className="scroll-progress" aria-hidden/>
     {route==='admin'
       ? <Admin products={products} setProducts={setProducts} settings={settings} setSettings={setSettings} say={say}/>
       : <Landing products={products} settings={settings}/>}
@@ -40,14 +106,71 @@ function waLink(settings:Settings,p:Product,city:CityKey){
   const msg=`Halo ${settings.brand}, saya mau order *${p.name}* untuk lokasi ${c.label}. Harga katalog ${rp(p[city].price)}/${p.unit}. Mohon info ketersediaan dan cara ordernya. Terima kasih.`;
   return `https://wa.me/${settings.wa.replace(/[^0-9]/g,'')}?text=${encodeURIComponent(msg)}`;
 }
+function waNotify(settings:Settings,p:Product,city:CityKey){
+  const c=CITIES.find(x=>x.key===city)!;
+  const msg=`Halo ${settings.brand}, saya tertarik dengan *${p.name}* di ${c.label} yang statusnya Coming Soon. Tolong kabari saya kalau sudah tersedia ya. Terima kasih.`;
+  return `https://wa.me/${settings.wa.replace(/[^0-9]/g,'')}?text=${encodeURIComponent(msg)}`;
+}
 
-function Art({p,big}:{p:Product;big?:boolean}){
-  return <div className={'art'+(big?' big':'')} style={{background:hue(p.cat+p.name)}} aria-hidden>
-    <svg viewBox="0 0 120 90"><circle cx="92" cy="18" r="26" fill="none" stroke="#8DAA2A" strokeOpacity=".35"/>
-    <rect x="26" y="22" width="52" height="46" rx="6" fill="#fff" stroke="#2B3300" strokeOpacity=".25"/>
-    <rect x="34" y="32" width="36" height="6" rx="3" fill="#8DAA2A"/><rect x="34" y="44" width="26" height="5" rx="2.5" fill="#2B3300" fillOpacity=".35"/>
-    <rect x="34" y="54" width="30" height="5" rx="2.5" fill="#2B3300" fillOpacity=".2"/></svg>
+/* Sample gambar SVG per kategori produk */
+function ArtShape({p}:{p:Product}){
+  const o='#2B3300',l='#8DAA2A';
+  if(p.cat==='Print Sticker')return <>
+    <circle cx="52" cy="46" r="30" fill="#fff" stroke={o} strokeOpacity=".25"/>
+    <circle cx="52" cy="46" r="21" fill="none" stroke={l} strokeWidth="5" strokeDasharray="4 5"/>
+    <path d="M74 68 q14 2 12 14 q-12 2-14-12" fill={l} fillOpacity=".55"/>
+    <rect x="38" y="40" width="28" height="6" rx="3" fill={l}/><rect x="43" y="51" width="18" height="5" rx="2.5" fill={o} fillOpacity=".3"/></>;
+  if(p.cat==='Spanduk & Banner')return <>
+    <line x1="18" y1="12" x2="18" y2="82" stroke={o} strokeOpacity=".4" strokeWidth="3"/>
+    <line x1="102" y1="12" x2="102" y2="82" stroke={o} strokeOpacity=".4" strokeWidth="3"/>
+    <rect x="18" y="18" width="84" height="38" rx="4" fill="#fff" stroke={o} strokeOpacity=".25"/>
+    <rect x="28" y="28" width="46" height="8" rx="4" fill={l}/><rect x="28" y="41" width="32" height="6" rx="3" fill={o} fillOpacity=".3"/>
+    <circle cx="88" cy="37" r="9" fill={l} fillOpacity=".5"/></>;
+  if(p.cat==='Kalender')return <>
+    <rect x="30" y="20" width="60" height="56" rx="6" fill="#fff" stroke={o} strokeOpacity=".25"/>
+    <rect x="30" y="20" width="60" height="14" rx="6" fill={l}/>
+    {[0,1,2].map(r=>[0,1,2,3].map(c=><rect key={r+'-'+c} x={38+c*13} y={42+r*11} width="8" height="7" rx="2" fill={o} fillOpacity={r===1&&c===2?.85:.22}/>))}
+    <line x1="44" y1="14" x2="44" y2="26" stroke={o} strokeWidth="3"/><line x1="76" y1="14" x2="76" y2="26" stroke={o} strokeWidth="3"/></>;
+  if(p.cat==='Merchandise')return /mug|tumbler/i.test(p.name)?<>
+    <path d="M38 26 h40 l-4 48 a6 6 0 0 1-6 5 h-20 a6 6 0 0 1-6-5 z" fill="#fff" stroke={o} strokeOpacity=".3"/>
+    <path d="M78 36 q18 4 12 18 q-4 10-16 8" fill="none" stroke={o} strokeOpacity=".35" strokeWidth="5"/>
+    <circle cx="58" cy="50" r="11" fill={l} fillOpacity=".65"/><rect x="36" y="26" width="44" height="7" rx="3" fill={l}/></>:<>
+    <circle cx="60" cy="46" r="29" fill="#fff" stroke={o} strokeOpacity=".25"/>
+    <circle cx="60" cy="46" r="20" fill="none" stroke={l} strokeWidth="4"/>
+    <path d="M60 34 l4 8 9 1-6.5 6 1.5 9-8-4.5-8 4.5 1.5-9-6.5-6 9-1z" fill={l}/></>;
+  if(p.cat==='Packaging')return <>
+    <path d="M60 18 L96 34 V68 L60 84 L24 68 V34 Z" fill="#fff" stroke={o} strokeOpacity=".3"/>
+    <path d="M24 34 L60 50 L96 34 M60 50 V84" fill="none" stroke={o} strokeOpacity=".3"/>
+    <path d="M42 26 L78 42" stroke={l} strokeWidth="6"/>
+    <rect x="48" y="60" width="24" height="10" rx="2" fill={l} fillOpacity=".6"/></>;
+  if(p.cat==='Photography')return <>
+    <rect x="24" y="20" width="72" height="54" rx="5" fill="#fff" stroke={o} strokeOpacity=".3"/>
+    <circle cx="76" cy="34" r="7" fill={l}/>
+    <path d="M28 70 L50 44 L64 58 L76 48 L92 70 Z" fill={l} fillOpacity=".55"/></>;
+  if(p.cat==='Offset Printing')return <>
+    <circle cx="42" cy="40" r="17" fill="#fff" stroke={o} strokeOpacity=".3"/><circle cx="42" cy="40" r="6" fill={l}/>
+    <circle cx="80" cy="40" r="17" fill="#fff" stroke={o} strokeOpacity=".3"/><circle cx="80" cy="40" r="6" fill={l}/>
+    <path d="M20 68 h80" stroke={o} strokeOpacity=".35" strokeWidth="4"/>
+    <rect x="34" y="72" width="52" height="7" rx="3" fill={l} fillOpacity=".6"/></>;
+  if(p.cat==='Perlengkapan Bisnis')return <>
+    <rect x="34" y="14" width="52" height="64" rx="8" fill="#fff" stroke={o} strokeOpacity=".3"/>
+    <rect x="34" y="14" width="52" height="12" rx="6" fill={l}/>
+    <circle cx="60" cy="42" r="10" fill={l} fillOpacity=".55"/>
+    <rect x="45" y="58" width="30" height="5" rx="2.5" fill={o} fillOpacity=".35"/>
+    <rect x="50" y="67" width="20" height="5" rx="2.5" fill={o} fillOpacity=".2"/></>;
+  return <>
+    <circle cx="92" cy="18" r="26" fill="none" stroke={l} strokeOpacity=".35"/>
+    <rect x="26" y="18" width="52" height="56" rx="6" fill="#fff" stroke={o} strokeOpacity=".25"/>
+    <path d="M62 18 l16 16 h-16 z" fill={l} fillOpacity=".5"/>
+    <rect x="34" y="42" width="36" height="6" rx="3" fill={l}/>
+    <rect x="34" y="53" width="26" height="5" rx="2.5" fill={o} fillOpacity=".35"/>
+    <rect x="34" y="62" width="30" height="5" rx="2.5" fill={o} fillOpacity=".2"/></>;
+}
+function Art({p,status}:{p:Product;status?:StockStatus}){
+  return <div className={'art'+(status?' st-'+status:'')} style={{background:hue(p.cat+p.name)}} aria-hidden>
+    <svg viewBox="0 0 120 90"><ArtShape p={p}/></svg>
     <span>{p.sub}</span>
+    {status&&status!=='tersedia'&&<b className={'ribbon '+status}>{STATUS_LABEL[status]}</b>}
   </div>;
 }
 
@@ -55,29 +178,37 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
   const [city,setCity]=useState<CityKey>('semarang');
   const [q,setQ]=useState('');const [cat,setCat]=useState('Semua');
   const [onlyAvail,setOnlyAvail]=useState(false);const [sort,setSort]=useState('nama');
+  const [statusFilter,setStatusFilter]=useState<'semua'|StockStatus>('semua');
   const [tab,setTab]=useState(0);const [menu,setMenu]=useState(false);
-  const cats=useMemo(()=>['Semua',...new Set(products.map(p=>p.cat))],[(products)]);
+  const cats=useMemo(()=>['Semua',...new Set(products.map(p=>p.cat))],[products]);
   const list=useMemo(()=>{
-    let l=products.filter(p=>(cat==='Semua'||p.cat===cat)&&(!onlyAvail||p[city].available)&&
-      (!q||(p.name+' '+p.cat+' '+p.sub).toLowerCase().includes(q.toLowerCase())));
+    let l=products.filter(p=>(cat==='Semua'||p.cat===cat)
+      &&(!onlyAvail||p[city].status==='tersedia')
+      &&(statusFilter==='semua'||p[city].status===statusFilter)
+      &&(!q||(p.name+' '+p.cat+' '+p.sub+' '+p.desc).toLowerCase().includes(q.toLowerCase())));
     l=[...l].sort((a,b)=>sort==='murah'?a[city].price-b[city].price:sort==='mahal'?b[city].price-a[city].price:a.name.localeCompare(b.name));
     return l;
-  },[products,cat,q,onlyAvail,sort,city]);
-  const availCount=(c:CityKey)=>products.filter(p=>p[c].available).length;
-  useReveal(list.length+'-'+city);
-  const go=(id:string)=>{setMenu(false);document.getElementById(id)?.scrollIntoView({behavior:'smooth'})};
+  },[products,cat,q,onlyAvail,sort,city,statusFilter]);
+  const countStatus=(c:CityKey,s:StockStatus)=>products.filter(p=>p[c].status===s).length;
+  useReveal(list.map(p=>p.id).join(',')+'|'+city+'|'+tab);
+  const go=(id:string)=>{setMenu(false);document.getElementById(id)?.scrollIntoView({behavior:reduced()?'auto':'smooth'})};
+  const cityIdx=CITIES.findIndex(c=>c.key===city);
+  const citySlide=useSliding(cityIdx,cats.length);
+  const chipSlide=useSliding(Math.max(0,cats.indexOf(cat)),cats.join(','));
   const tabs=[
-    {t:'Katalog Lengkap',h:'Semua produk, satu halaman',d:'59 produk percetakan dari print A3+ sampai packaging, lengkap dengan harga per kota.',items:products.slice(0,4)},
-    {t:'Cek Ketersediaan',h:'Tersedia di kotamu?',d:'Pilih Semarang atau Solo, badge ketersediaan langsung berubah mengikuti data admin cabang.',items:products.slice(14,18)},
+    {t:'Katalog Lengkap',h:'Semua produk, satu halaman',d:'59 produk percetakan dari print A3+ sampai packaging, lengkap dengan deskripsi, harga, dan status per kota.',items:products.slice(0,4)},
+    {t:'Cek Ketersediaan',h:'Tersedia, Sold Out, atau Coming Soon?',d:'Pilih Semarang atau Solo — status tiap produk langsung berubah mengikuti data admin cabang.',items:products.slice(14,18)},
     {t:'Order via WhatsApp',h:'Klik, chat, beres',d:'Tombol order membuka WhatsApp dengan pesan produk, kota, dan harga yang sudah terisi.',items:products.slice(32,36)},
   ];
+  const tabSlide=useSliding(tab,tabs.length);
+  const cityLabel=city==='semarang'?'Semarang':'Solo';
   return <div className="page">
     <header className="hero">
       <svg className="hero-lines" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" aria-hidden>
         <circle cx="900" cy="120" r="260"/><circle cx="900" cy="120" r="180"/><circle cx="180" cy="520" r="220"/>
         <path d="M0 480 L1200 180"/></svg>
       <div className="wrap">
-        <nav className="nav">
+        <nav className="nav anim-drop">
           <a className="logo" href="#/home"><img src="logo.svg" alt=""/><b>{settings.brand}</b></a>
           <div className={'nav-links'+(menu?' open':'')}>
             <button onClick={()=>go('katalog')}>Katalog</button>
@@ -91,24 +222,25 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
             <button className="burger" aria-label="Menu" onClick={()=>setMenu(!menu)}>☰</button>
           </div>
         </nav>
-        <div className="hero-copy rv in">
-          <span className="eyebrow light">KATALOG PERCETAKAN · SEMARANG & SOLO</span>
-          <h1>Cetak lebih mudah.<br/>Order lebih cepat.</h1>
-          <p>Lihat semua produk, cek ketersediaan dan harga di kotamu, lalu order langsung lewat WhatsApp. Tanpa ribet, tanpa nunggu dibalas katalog.</p>
-          <div className="hero-btns">
+        <div className="hero-copy">
+          <span className="eyebrow light hero-in" style={{animationDelay:'.05s'}}>KATALOG PERCETAKAN · SEMARANG & SOLO</span>
+          <h1><span className="line-mask"><span style={{animationDelay:'.15s'}}>Cetak lebih mudah.</span></span>
+          <span className="line-mask"><span style={{animationDelay:'.28s'}}>Order lebih cepat.</span></span></h1>
+          <p className="hero-in" style={{animationDelay:'.45s'}}>Lihat semua produk, cek status ketersediaan dan harga di kotamu, lalu order langsung lewat WhatsApp. Tanpa ribet, tanpa nunggu dibalas katalog.</p>
+          <div className="hero-btns hero-in" style={{animationDelay:'.58s'}}>
             <button className="pill white" onClick={()=>go('katalog')}>→ Jelajahi Katalog</button>
             <a className="pill outline-light" href={`https://wa.me/${settings.wa.replace(/[^0-9]/g,'')}`} target="_blank" rel="noreferrer">Chat WhatsApp</a>
           </div>
-          <small className="demo-note">DEMO · DATA DUMMY — harga & ketersediaan contoh, dikelola dari halaman Admin.</small>
+          <small className="demo-note hero-in" style={{animationDelay:'.7s'}}>DEMO · DATA DUMMY — harga & status contoh, dikelola dari halaman Admin.</small>
         </div>
         <div className="glass-row">
-          {CITIES.map(c=><div className="glass rv in" key={c.key}>
+          {CITIES.map((c,i)=><div className="glass rv rv-zoom" key={c.key} style={{transitionDelay:(i*130)+'ms'}}>
             <small>TERSEDIA DI {c.label.toUpperCase()}</small>
-            <b>{availCount(c.key)} produk</b>
-            <span>dari {products.length} produk katalog · {c.branch}</span>
+            <b>{countStatus(c.key,'tersedia')} produk</b>
+            <span>dari {products.length} katalog · {countStatus(c.key,'sold-out')} sold out · {countStatus(c.key,'coming-soon')} coming soon<br/>{c.branch}</span>
             <button onClick={()=>{setCity(c.key);go('katalog')}}>Lihat di {c.label} →</button>
           </div>)}
-          <div className="glass rv in"><small>KATEGORI</small><b>{cats.length-1} kategori</b>
+          <div className="glass rv rv-zoom" style={{transitionDelay:'260ms'}}><small>KATEGORI</small><b>{cats.length-1} kategori</b>
             <span>Print, stiker, banner, merchandise, packaging & offset</span>
             <button onClick={()=>go('katalog')}>Semua kategori →</button></div>
         </div>
@@ -116,87 +248,125 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
     </header>
 
     <section className="section" id="katalog"><div className="wrap">
-      <div className="sec-head rv"><span className="eyebrow">KATALOG PRODUK</span>
+      <div className="sec-head rv rv-blur"><span className="eyebrow">KATALOG PRODUK</span>
         <h2>Semua produk, harga per kota.</h2>
-        <p>Pilih kota dulu — harga dan ketersediaan mengikuti cabang {city==='semarang'?'Semarang':'Solo'}.</p></div>
-      <div className="city-toggle rv" role="tablist" aria-label="Pilih kota">
-        {CITIES.map(c=><button key={c.key} role="tab" aria-selected={city===c.key}
+        <p>Pilih kota dulu — harga dan status ketersediaan mengikuti cabang {cityLabel}.</p></div>
+
+      <div className="city-toggle rv" role="tablist" aria-label="Pilih kota" ref={citySlide.box}>
+        <span className="pill-indicator city-ind" style={citySlide.ind} aria-hidden/>
+        {CITIES.map((c,i)=><button key={c.key} role="tab" aria-selected={city===c.key}
+          ref={el=>{citySlide.items.current[i]=el}}
           className={city===c.key?'on':''} onClick={()=>setCity(c.key)}>
-          {c.label}<small>{availCount(c.key)} tersedia</small></button>)}
+          {c.label}<small>{countStatus(c.key,'tersedia')} tersedia · {countStatus(c.key,'coming-soon')} coming soon</small></button>)}
       </div>
+
       <div className="toolbar rv">
-        <input type="search" placeholder="Cari produk… mis. stiker, banner, kartu nama" value={q} onChange={e=>setQ(e.target.value)} aria-label="Cari produk"/>
-        <select value={sort} onChange={e=>setSort(e.target.value)} aria-label="Urutkan">
-          <option value="nama">Nama A–Z</option><option value="murah">Harga termurah</option><option value="mahal">Harga termahal</option>
-        </select>
-        <label className="check"><input type="checkbox" checked={onlyAvail} onChange={e=>setOnlyAvail(e.target.checked)}/> Hanya yang tersedia</label>
+        <div className="search-pill">
+          <svg viewBox="0 0 24 24" aria-hidden><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" placeholder="Cari produk… mis. stiker, banner, kartu nama" value={q}
+            onChange={e=>setQ(e.target.value)} aria-label="Cari produk"/>
+          {q&&<button className="clear-q" aria-label="Hapus pencarian" onClick={()=>setQ('')}>✕</button>}
+        </div>
+        <label className="select-pill"><span aria-hidden>↕</span>
+          <select value={sort} onChange={e=>setSort(e.target.value)} aria-label="Urutkan">
+            <option value="nama">Nama A–Z</option><option value="murah">Harga termurah</option><option value="mahal">Harga termahal</option>
+          </select></label>
+        <label className="select-pill"><span aria-hidden>●</span>
+          <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value as any)} aria-label="Filter status">
+            <option value="semua">Semua status</option><option value="tersedia">Tersedia</option>
+            <option value="sold-out">Sold Out</option><option value="coming-soon">Coming Soon</option>
+          </select></label>
+        <label className={'toggle-pill'+(onlyAvail?' on':'')}>
+          <input type="checkbox" checked={onlyAvail} onChange={e=>setOnlyAvail(e.target.checked)}/>
+          <span className="track" aria-hidden><i/></span>Hanya yang tersedia
+        </label>
       </div>
-      <div className="chips rv">{cats.map(c=><button key={c} className={cat===c?'on':''} onClick={()=>setCat(c)}>{c}</button>)}</div>
-      <p className="count rv">{list.length} produk ditampilkan · kota {city==='semarang'?'Semarang':'Solo'}</p>
-      {list.length===0?<div className="empty rv">Tidak ada produk yang cocok. Coba kata kunci atau kategori lain.</div>:
-      <div className="grid">{list.map((p,i)=>{
-        const st=p[city];const other=city==='semarang'?'solo':'semarang';
-        return <article className="card rv" key={p.id} style={{transitionDelay:(i%8*40)+'ms'}}>
-          <Art p={p}/>
+
+      <div className="chips rv" ref={chipSlide.box}>
+        <span className="pill-indicator chip-ind" style={chipSlide.ind} aria-hidden/>
+        {cats.map((c,i)=><button key={c} ref={el=>{chipSlide.items.current[i]=el}}
+          className={cat===c?'on':''} onClick={()=>setCat(c)}>{c}</button>)}
+      </div>
+      <p className="count rv" key={list.length+'-'+city}><b>{list.length} produk</b> ditampilkan · kota {cityLabel}
+        {statusFilter!=='semua'&&<> · status {STATUS_LABEL[statusFilter]}</>}</p>
+
+      {list.length===0?<div className="empty rv">Tidak ada produk yang cocok. Coba kata kunci, kategori, atau status lain.</div>:
+      <div className="grid" key={city+'|'+cat+'|'+sort+'|'+statusFilter+'|'+onlyAvail}>{list.map((p,i)=>{
+        const st=p[city];const other:CityKey=city==='semarang'?'solo':'semarang';
+        const otherLabel=other==='semarang'?'Semarang':'Solo';
+        return <article className="card rv" key={p.id} style={{transitionDelay:((i%8)*45)+'ms'}}>
+          <Art p={p} status={st.status}/>
           <div className="card-body">
             <small className="card-cat">{p.cat}</small>
             <h3>{p.name}</h3>
+            <p className="card-desc">{p.desc}</p>
             <p className="eta">⏱ {p.eta}</p>
             <div className="badges">
-              <span className={'badge '+(st.available?'ok':'no')}>{st.available?'● Tersedia di '+(city==='semarang'?'Semarang':'Solo'):'○ Belum tersedia di '+(city==='semarang'?'Semarang':'Solo')}</span>
-              {p[other].available&&!st.available&&<span className="badge alt">Tersedia di {other==='semarang'?'Semarang':'Solo'}</span>}
+              <span className={'badge '+st.status}>{STATUS_ICON[st.status]} {STATUS_LABEL[st.status]} di {cityLabel}</span>
+              {p[other].status==='tersedia'&&st.status!=='tersedia'&&<span className="badge alt">Tersedia di {otherLabel}</span>}
             </div>
             <div className="price-row"><div><small>Mulai dari</small><b>{rp(st.price)}<span>/{p.unit}</span></b></div></div>
-            {st.available
+            {st.status==='tersedia'
               ? <a className="pill wa" href={waLink(settings,p,city)} target="_blank" rel="noreferrer">Order via WhatsApp</a>
-              : <button className="pill disabled" disabled>Belum Tersedia</button>}
+              : st.status==='coming-soon'
+              ? <a className="pill soon-btn" href={waNotify(settings,p,city)} target="_blank" rel="noreferrer">◐ Kabari Saya Saat Ready</a>
+              : p[other].status==='tersedia'
+              ? <button className="pill outline" onClick={()=>setCity(other)}>Lihat di {otherLabel} →</button>
+              : <button className="pill disabled" disabled>Sold Out</button>}
           </div>
         </article>})}
       </div>}
     </div></section>
 
     <section className="section alt" id="fitur"><div className="wrap">
-      <div className="sec-head center rv"><span className="eyebrow">FITUR PLATFORM</span>
+      <div className="sec-head center rv rv-blur"><span className="eyebrow">FITUR PLATFORM</span>
         <h2>Dibangun untuk alur order percetakan.</h2></div>
-      <div className="tabs rv">{tabs.map((t,i)=><button key={t.t} className={tab===i?'on':''} onClick={()=>setTab(i)}>{t.t}</button>)}</div>
-      <div className="tab-panel rv">
+      <div className="tabs rv" ref={tabSlide.box}>
+        <span className="pill-indicator tab-ind" style={tabSlide.ind} aria-hidden/>
+        {tabs.map((t,i)=><button key={t.t} ref={el=>{tabSlide.items.current[i]=el}}
+          className={tab===i?'on':''} onClick={()=>setTab(i)}>{t.t}</button>)}
+      </div>
+      <div className="tab-panel panel-anim" key={tab}>
         <div><h3>{tabs[tab].h}</h3><p>{tabs[tab].d}</p>
           <button className="pill dark" onClick={()=>go('katalog')}>Coba di Katalog</button></div>
-        <div className="tab-cards">{tabs[tab].items.map(p=><div className="mini" key={p.id}><Art p={p}/><b>{p.name}</b><span>{rp(p[city].price)}/{p.unit}</span></div>)}</div>
+        <div className="tab-cards">{tabs[tab].items.map((p,i)=><div className="mini" key={p.id} style={{animationDelay:(i*90)+'ms'}}>
+          <Art p={p} status={p[city].status}/><b>{p.name}</b><span>{rp(p[city].price)}/{p.unit} · {STATUS_LABEL[p[city].status]}</span></div>)}</div>
       </div>
       <div className="stats">
-        <div className="stat rv"><b>{products.length}</b><span>Produk di katalog</span></div>
-        <div className="stat rv"><b>{cats.length-1}</b><span>Kategori percetakan</span></div>
-        <div className="stat rv"><b>2</b><span>Kota produksi: Semarang & Solo</span></div>
+        {[[String(products.length),'Produk di katalog'],[String(cats.length-1),'Kategori percetakan'],['2','Kota produksi: Semarang & Solo']]
+          .map(([n,t],i)=><div className="stat rv rv-zoom" key={t} style={{transitionDelay:(i*120)+'ms'}}><b>{n}</b><span>{t}</span></div>)}
       </div>
       <p className="fine rv">Angka di atas adalah kemampuan katalog demo ini, bukan klaim omzet atau jumlah pelanggan.</p>
     </div></section>
 
     <section className="section dark-sec" id="cara"><div className="wrap cara">
-      <div className="rv"><span className="eyebrow light">CARA ORDER</span>
+      <div className="rv rv-left"><span className="eyebrow light">CARA ORDER</span>
         <h2>Dari katalog<br/>ke WhatsApp,<br/>empat langkah.</h2>
-        <svg className="bars" viewBox="0 0 300 120" aria-hidden>{Array.from({length:24},(_,i)=><line key={i} x1={i*13} y1={120} x2={i*13} y2={120-(20+Math.abs(Math.sin(i*.7))*85)}/>)}</svg>
+        <svg className="bars" viewBox="0 0 300 120" aria-hidden>{Array.from({length:24},(_,i)=>
+          <line key={i} x1={i*13} y1={120} x2={i*13} y2={120-(20+Math.abs(Math.sin(i*.7))*85)}
+            style={{transitionDelay:(i*35)+'ms'}}/>)}</svg>
       </div>
       <ol className="steps">
-        {[['Pilih kota','Semarang atau Solo — harga dan ketersediaan menyesuaikan cabang terdekatmu.'],
-          ['Temukan produk','Cari atau saring per kategori, cek badge ketersediaan dan harga mulai dari.'],
+        {[['Pilih kota','Semarang atau Solo — harga dan status ketersediaan menyesuaikan cabang terdekatmu.'],
+          ['Temukan produk','Cari atau saring per kategori dan status, cek badge Tersedia / Sold Out / Coming Soon dan harga mulai dari.'],
           ['Klik Order via WhatsApp','Pesan otomatis terisi nama produk, kota, dan harga katalog. Tinggal kirim.'],
           ['Konfirmasi & produksi','Admin cabang konfirmasi detail, file desain, dan jadwal ambil atau kirim.']]
-          .map(([t,d],i)=><li className="rv" key={t}><small>LANGKAH 0{i+1}</small><h3>{t}</h3><p>{d}</p></li>)}
+          .map(([t,d],i)=><li className="rv rv-right" key={t} style={{transitionDelay:(i*110)+'ms'}}>
+            <small>LANGKAH 0{i+1}</small><h3>{t}</h3><p>{d}</p></li>)}
       </ol>
     </div></section>
 
     <section className="section"><div className="wrap">
-      <div className="sec-head rv"><span className="eyebrow">YANG KAMI PERCAYA</span>
+      <div className="sec-head rv rv-blur"><span className="eyebrow">YANG KAMI PERCAYA</span>
         <h2>Commerce yang lebih baik dimulai dari keputusan yang lebih baik.</h2></div>
       <div className="values">
         {[['Data yang rumit harus terasa sederhana.','Katalog 59 produk tetap enak dijelajahi dari HP.','M60 10 L105 75 L15 75 Z M60 32 L85 68 L35 68 Z'],
-          ['Sistem harus menunjukkan yang penting.','Ketersediaan per kota tampil duluan, bukan disembunyikan.','M60 12 a38 38 0 1 0 .1 0 M60 34 a16 16 0 1 0 .1 0'],
-          ['Setiap keputusan harus menggerakkan bisnis.','Admin cabang update harga & stok, katalog langsung berubah.','M20 78 L48 46 L68 60 L100 24 M84 24 h16 v16']]
-          .map(([t,d,path])=><div className="value rv" key={t}>
+          ['Sistem harus menunjukkan yang penting.','Status ketersediaan per kota tampil duluan, bukan disembunyikan.','M60 12 a38 38 0 1 0 .1 0 M60 34 a16 16 0 1 0 .1 0'],
+          ['Setiap keputusan harus menggerakkan bisnis.','Admin cabang update harga & status, katalog langsung berubah.','M20 78 L48 46 L68 60 L100 24 M84 24 h16 v16']]
+          .map(([t,d,path],i)=><div className="value rv" key={t} style={{transitionDelay:(i*130)+'ms'}}>
             <svg viewBox="0 0 120 90" aria-hidden><path d={path}/></svg><h3>{t}</h3><p>{d}</p></div>)}
       </div>
-      <div className="testi rv">
+      <div className="testi rv rv-zoom">
         <div className="testi-photo" aria-hidden>“</div>
         <div><p>“Dulu nanya katalog harus nunggu admin balas satu-satu. Sekarang pelanggan cek sendiri produk yang tersedia di Semarang atau Solo, lalu langsung chat.”</p>
         <b>Contoh testimoni</b><span>Data dummy untuk demo — bukan pelanggan asli.</span></div>
@@ -204,21 +374,21 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
     </div></section>
 
     <section className="cta" id="kontak"><div className="wrap cta-in">
-      <div className="rv"><span className="eyebrow light">MULAI SEKARANG</span>
+      <div className="rv rv-left"><span className="eyebrow light">MULAI SEKARANG</span>
         <h2>Keputusan cerdas berikutnya dimulai di sini.</h2>
         <p>Chat admin cabang untuk konfirmasi ketersediaan, kirim file desain, dan jadwal produksi.</p></div>
-      <div className="cta-btns rv">
+      <div className="cta-btns rv rv-right">
         <a className="pill white" href={`https://wa.me/${settings.wa.replace(/[^0-9]/g,'')}`} target="_blank" rel="noreferrer">Chat WhatsApp</a>
         <button className="pill outline-light" onClick={()=>go('katalog')}>Lihat Katalog</button>
       </div>
     </div></section>
 
     <footer><div className="wrap foot">
-      <div><a className="logo" href="#/home"><img src="logo.svg" alt=""/><b>{settings.brand}</b></a>
+      <div className="rv"><a className="logo" href="#/home"><img src="logo.svg" alt=""/><b>{settings.brand}</b></a>
         <p>Landing page katalog percetakan Semarang & Solo. Order lewat WhatsApp, data dikelola admin cabang.</p></div>
-      <div><h4>Katalog</h4>{cats.slice(1,5).map(c=><button key={c} onClick={()=>{setCat(c);go('katalog')}}>{c}</button>)}</div>
-      <div><h4>Kota</h4>{CITIES.map(c=><button key={c.key} onClick={()=>{setCity(c.key);go('katalog')}}>{c.label} — {c.branch}</button>)}</div>
-      <div><h4>Platform</h4><button onClick={()=>go('fitur')}>Fitur</button><button onClick={()=>go('cara')}>Cara Order</button><a href="#/admin">Admin Katalog</a></div>
+      <div className="rv" style={{transitionDelay:'90ms'}}><h4>Katalog</h4>{cats.slice(1,5).map(c=><button key={c} onClick={()=>{setCat(c);go('katalog')}}>{c}</button>)}</div>
+      <div className="rv" style={{transitionDelay:'180ms'}}><h4>Kota</h4>{CITIES.map(c=><button key={c.key} onClick={()=>{setCity(c.key);go('katalog')}}>{c.label} — {c.branch}</button>)}</div>
+      <div className="rv" style={{transitionDelay:'270ms'}}><h4>Platform</h4><button onClick={()=>go('fitur')}>Fitur</button><button onClick={()=>go('cara')}>Cara Order</button><a href="#/admin">Admin Katalog</a></div>
     </div>
     <div className="wrap foot-bottom"><span>© 2026 {settings.brand} · Demo, data dummy</span><span>Nomor WhatsApp contoh — ganti di Admin</span></div>
     </footer>
@@ -227,62 +397,80 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
 }
 
 /* ---------------- Admin ---------------- */
-const blank=():Product=>({id:'produk-'+Date.now(),name:'',cat:'Print On Paper',sub:'',unit:'pcs',eta:'1–3 hari kerja',
-  semarang:{available:true,price:0},solo:{available:true,price:0}});
+const blank=():Product=>({id:'produk-'+Date.now(),name:'',cat:'Print On Paper',sub:'',unit:'pcs',eta:'1–3 hari kerja',desc:'',
+  semarang:{status:'tersedia',price:0},solo:{status:'tersedia',price:0}});
 
 function Admin({products,setProducts,settings,setSettings,say}:any){
   const [q,setQ]=useState('');const [cityFilter,setCityFilter]=useState<'semua'|CityKey>('semua');
   const [editing,setEditing]=useState<Product|null>(null);
   const [confirmDel,setConfirmDel]=useState<Product|null>(null);
-  const list=products.filter((p:Product)=>(!q||(p.name+' '+p.cat+' '+p.sub).toLowerCase().includes(q.toLowerCase()))&&
-    (cityFilter==='semua'||p[cityFilter].available));
+  const list=products.filter((p:Product)=>(!q||(p.name+' '+p.cat+' '+p.sub+' '+p.desc).toLowerCase().includes(q.toLowerCase()))&&
+    (cityFilter==='semua'||p[cityFilter].status==='tersedia'));
+  useReveal(list.length+'|'+q+'|'+cityFilter);
   const patch=(id:string,fn:(p:Product)=>Product)=>setProducts((ps:Product[])=>ps.map(p=>p.id===id?fn({...p,semarang:{...p.semarang},solo:{...p.solo}}):p));
-  const toggle=(p:Product,c:CityKey)=>{patch(p.id,x=>{x[c].available=!x[c].available;return x});
-    say(`${p.name} di ${c==='semarang'?'Semarang':'Solo'} sekarang ${!p[c].available?'tersedia':'tidak tersedia'}`)};
+  const setStatus=(p:Product,c:CityKey,s:StockStatus)=>{
+    patch(p.id,x=>{x[c].status=s;return x});
+    say(`${p.name} di ${c==='semarang'?'Semarang':'Solo'} sekarang ${STATUS_LABEL[s]}`);
+  };
   const saveEdit=()=>{
     if(!editing)return;
     if(!editing.name.trim()){say('Nama produk wajib diisi');return}
-    setProducts((ps:Product[])=>ps.some(p=>p.id===editing.id)?ps.map(p=>p.id===editing.id?editing:p):[editing,...ps]);
+    const item={...editing,desc:editing.desc.trim()||`${editing.name} — produk percetakan ${settings.brand}, estimasi ${editing.eta}.`};
+    setProducts((ps:Product[])=>ps.some(p=>p.id===item.id)?ps.map(p=>p.id===item.id?item:p):[item,...ps]);
     say('Produk tersimpan');setEditing(null);
   };
+  const statusSelect=(p:Product,c:CityKey)=>
+    <select className={'status-select '+p[c].status} value={p[c].status}
+      aria-label={`Status ${p.name} di ${c==='semarang'?'Semarang':'Solo'}`}
+      onChange={e=>setStatus(p,c,e.target.value as StockStatus)}>
+      <option value="tersedia">● Tersedia</option>
+      <option value="sold-out">✕ Sold Out</option>
+      <option value="coming-soon">◐ Coming Soon</option>
+    </select>;
   return <div className="admin">
-    <header className="admin-head"><div className="wrap admin-head-in">
+    <header className="admin-head anim-drop"><div className="wrap admin-head-in">
       <a className="logo" href="#/home"><img src="logo.svg" alt=""/><b>{settings.brand} Admin</b></a>
       <span className="badge alt">DEMO · data tersimpan lokal di browser ini</span>
       <a className="pill dark" href="#/home">← Lihat Landing</a>
     </div></header>
     <div className="wrap">
-      <h1>Kelola Katalog</h1>
-      <p className="admin-sub">Update ketersediaan dan harga per kota (Semarang & Solo). Perubahan langsung tampil di landing page pada browser ini. Untuk produksi multi-admin perlu backend/database.</p>
+      <h1 className="rv">Kelola Katalog</h1>
+      <p className="admin-sub rv">Update status (Tersedia / Sold Out / Coming Soon), harga, dan deskripsi per kota (Semarang & Solo). Perubahan langsung tampil di landing page pada browser ini. Untuk produksi multi-admin perlu backend/database.</p>
       <div className="stats admin-stats">
-        <div className="stat"><b>{products.length}</b><span>Total produk</span></div>
-        <div className="stat"><b>{products.filter((p:Product)=>p.semarang.available).length}</b><span>Tersedia di Semarang</span></div>
-        <div className="stat"><b>{products.filter((p:Product)=>p.solo.available).length}</b><span>Tersedia di Solo</span></div>
+        {[[products.length,'Total produk'],
+          [products.filter((p:Product)=>p.semarang.status==='tersedia').length,'Tersedia di Semarang'],
+          [products.filter((p:Product)=>p.solo.status==='tersedia').length,'Tersedia di Solo'],
+          [products.filter((p:Product)=>p.semarang.status!=='tersedia'||p.solo.status!=='tersedia').length,'Ada status Sold Out / Coming Soon']]
+          .map(([n,t],i)=><div className="stat rv rv-zoom" key={t as string} style={{transitionDelay:(i*100)+'ms'}}><b>{n}</b><span>{t}</span></div>)}
       </div>
-      <div className="admin-settings">
+      <div className="admin-settings rv">
         <label>Nama brand<input value={settings.brand} onChange={e=>setSettings({...settings,brand:e.target.value})}/></label>
         <label>Nomor WhatsApp order (format 62…)<input value={settings.wa} inputMode="tel"
           onChange={e=>setSettings({...settings,wa:e.target.value.replace(/[^0-9]/g,'')})}/></label>
         <button className="pill outline" onClick={()=>{if(confirm('Reset katalog ke data dummy awal?')){setProducts(SEED);say('Katalog direset ke dummy awal')}}}>Reset Data Dummy</button>
       </div>
-      <div className="toolbar">
-        <input type="search" placeholder="Cari produk di admin…" value={q} onChange={e=>setQ(e.target.value)} aria-label="Cari produk admin"/>
-        <select value={cityFilter} onChange={e=>setCityFilter(e.target.value as any)} aria-label="Filter kota">
-          <option value="semua">Semua kota</option><option value="semarang">Tersedia di Semarang</option><option value="solo">Tersedia di Solo</option>
-        </select>
+      <div className="toolbar admin-toolbar rv">
+        <div className="search-pill">
+          <svg viewBox="0 0 24 24" aria-hidden><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" placeholder="Cari produk di admin…" value={q} onChange={e=>setQ(e.target.value)} aria-label="Cari produk admin"/>
+          {q&&<button className="clear-q" aria-label="Hapus pencarian" onClick={()=>setQ('')}>✕</button>}
+        </div>
+        <label className="select-pill"><span aria-hidden>●</span>
+          <select value={cityFilter} onChange={e=>setCityFilter(e.target.value as any)} aria-label="Filter kota">
+            <option value="semua">Semua kota</option><option value="semarang">Tersedia di Semarang</option><option value="solo">Tersedia di Solo</option>
+          </select></label>
         <button className="pill dark" onClick={()=>setEditing(blank())}>+ Tambah Produk</button>
       </div>
-      <div className="table-wrap"><table>
-        <thead><tr><th>Produk</th><th>Semarang</th><th>Harga Semarang</th><th>Solo</th><th>Harga Solo</th><th>Aksi</th></tr></thead>
-        <tbody>{list.map((p:Product)=><tr key={p.id}>
-          <td><b>{p.name}</b><small>{p.cat} · {p.sub} · /{p.unit}</small></td>
-          {(['semarang','solo'] as CityKey[]).map(c=><Fragment key={c}>
-            <td key={c+'-t'}><button className={'switch '+(p[c].available?'on':'')} role="switch" aria-checked={p[c].available}
-              aria-label={`Ketersediaan ${p.name} di ${c}`} onClick={()=>toggle(p,c)}><i/></button>
-              <small className="switch-label">{p[c].available?'Tersedia':'Tidak'}</small></td>
-            <td key={c+'-p'}><input className="price-input" type="number" min="0" value={p[c].price} aria-label={`Harga ${p.name} di ${c}`}
-              onChange={e=>patch(p.id,x=>{x[c].price=Number(e.target.value)||0;return x})}/></td>
-          </Fragment>)}
+      <div className="table-wrap rv"><table>
+        <thead><tr><th>Produk</th><th>Status Semarang</th><th>Harga Semarang</th><th>Status Solo</th><th>Harga Solo</th><th>Aksi</th></tr></thead>
+        <tbody>{list.map((p:Product,i:number)=><tr key={p.id} className="row-anim" style={{animationDelay:(Math.min(i,14)*35)+'ms'}}>
+          <td><b>{p.name}</b><small>{p.cat} · {p.sub} · /{p.unit}</small><small className="td-desc">{p.desc}</small></td>
+          <td>{statusSelect(p,'semarang')}</td>
+          <td><input className="price-input" type="number" min="0" value={p.semarang.price} aria-label={`Harga ${p.name} di Semarang`}
+            onChange={e=>patch(p.id,x=>{x.semarang.price=Number(e.target.value)||0;return x})}/></td>
+          <td>{statusSelect(p,'solo')}</td>
+          <td><input className="price-input" type="number" min="0" value={p.solo.price} aria-label={`Harga ${p.name} di Solo`}
+            onChange={e=>patch(p.id,x=>{x.solo.price=Number(e.target.value)||0;return x})}/></td>
           <td><div className="row-actions">
             <button className="pill outline small" onClick={()=>setEditing(JSON.parse(JSON.stringify(p)))}>Edit</button>
             <button className="pill danger small" onClick={()=>setConfirmDel(p)}>Hapus</button>
@@ -294,6 +482,9 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
     {editing&&<div className="modal-bg" onClick={()=>setEditing(null)}><div className="modal" onClick={e=>e.stopPropagation()} role="dialog" aria-label="Edit produk">
       <h2>{products.some((p:Product)=>p.id===editing.id)?'Edit Produk':'Tambah Produk'}</h2>
       <label>Nama produk<input value={editing.name} onChange={e=>setEditing({...editing,name:e.target.value})} placeholder="mis. Stiker Vinyl Glossy"/></label>
+      <label>Deskripsi produk<textarea rows={3} value={editing.desc}
+        onChange={e=>setEditing({...editing,desc:e.target.value})}
+        placeholder="Jelaskan bahan, keunggulan, dan cocok untuk apa…"/></label>
       <div className="form-2">
         <label>Kategori<input value={editing.cat} onChange={e=>setEditing({...editing,cat:e.target.value})} list="cats"/>
           <datalist id="cats">{([...new Set(products.map((p:Product)=>p.cat))] as string[]).map((c:string)=><option key={c} value={c}/>)}</datalist></label>
@@ -302,10 +493,15 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
         <label>Estimasi pengerjaan<input value={editing.eta} onChange={e=>setEditing({...editing,eta:e.target.value})}/></label>
       </div>
       {CITIES.map(c=><fieldset key={c.key}><legend>{c.label}</legend>
-        <label className="check"><input type="checkbox" checked={editing[c.key].available}
-          onChange={e=>setEditing({...editing,[c.key]:{...editing[c.key],available:e.target.checked}})}/> Tersedia di {c.label}</label>
+        <label>Status di {c.label}
+          <select className={'status-select '+editing[c.key].status} value={editing[c.key].status}
+            onChange={e=>setEditing({...editing,[c.key]:{...editing[c.key],status:e.target.value as StockStatus}} as Product)}>
+            <option value="tersedia">● Tersedia</option>
+            <option value="sold-out">✕ Sold Out</option>
+            <option value="coming-soon">◐ Coming Soon</option>
+          </select></label>
         <label>Harga mulai dari (Rp)<input type="number" min="0" value={editing[c.key].price}
-          onChange={e=>setEditing({...editing,[c.key]:{...editing[c.key],price:Number(e.target.value)||0}})}/></label>
+          onChange={e=>setEditing({...editing,[c.key]:{...editing[c.key],price:Number(e.target.value)||0}} as Product)}/></label>
       </fieldset>)}
       <div className="modal-actions">
         <button className="pill outline" onClick={()=>setEditing(null)}>Batal</button>

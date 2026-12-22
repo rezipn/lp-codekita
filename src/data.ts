@@ -1,11 +1,13 @@
 export type CityKey='semarang'|'solo';
-export type CityStock={available:boolean;price:number};
-export type Product={id:string;name:string;cat:string;sub:string;unit:string;eta:string;desc?:string;semarang:CityStock;solo:CityStock};
+export type StockStatus='tersedia'|'sold-out'|'coming-soon';
+export type CityStock={status:StockStatus;price:number};
+export type Product={id:string;name:string;cat:string;sub:string;unit:string;eta:string;desc:string;semarang:CityStock;solo:CityStock};
+export const STATUS_LABEL:Record<StockStatus,string>={tersedia:'Tersedia','sold-out':'Sold Out','coming-soon':'Coming Soon'};
 export const CITIES:{key:CityKey;label:string;branch:string}[]=[
  {key:'semarang',label:'Semarang',branch:'Gayamsari & Sriwijaya'},
  {key:'solo',label:'Solo',branch:'Serengan, Surakarta'},
 ];
-export const SEED:Product[]=[
+const RAW:any[]=[
   {id:'print-a3-color',name:'Print A3+ Color',cat:'Print On Paper',sub:'Print A3+',unit:'lembar',eta:'1–3 hari kerja',semarang:{available:true,price:1700},solo:{available:true,price:1700}},
   {id:'print-a3-bw',name:'Print A3+ Black White',cat:'Print On Paper',sub:'Print A3+',unit:'lembar',eta:'1–3 hari kerja',semarang:{available:true,price:800},solo:{available:true,price:800}},
   {id:'long-print',name:'Long Print',cat:'Print On Paper',sub:'Print A3+',unit:'lembar',eta:'1–3 hari kerja',semarang:{available:true,price:7000},solo:{available:true,price:7000}},
@@ -65,3 +67,33 @@ export const SEED:Product[]=[
   {id:'ctcp',name:'CTCP',cat:'Offset Printing',sub:'Mesin Offset',unit:'plate',eta:'1–3 hari kerja',semarang:{available:true,price:35000},solo:{available:true,price:35000}},
   {id:'sm52',name:'SM 52',cat:'Offset Printing',sub:'Mesin Offset',unit:'job',eta:'1–3 hari kerja',semarang:{available:true,price:450000},solo:{available:true,price:450000}},
   {id:'oliver66',name:'Oliver 66',cat:'Offset Printing',sub:'Mesin Offset',unit:'job',eta:'1–3 hari kerja',semarang:{available:true,price:650000},solo:{available:true,price:650000}},];
+
+/* Sample deskripsi + status per kota.
+   Status bisa diubah admin: tersedia / sold-out / coming-soon, terpisah Semarang & Solo. */
+const COMING_SOON:Record<string,CityKey[]>={ // produk yang belum ready -> Coming Soon, sisanya yang tidak tersedia -> Sold Out
+  'uv-dtf':['semarang'],'kalender-meja':['semarang'],'map':['semarang','solo'],'paper-bag':['solo'],
+};
+const DESC:Record<string,string>={
+  'Print On Paper':'Dicetak full color dengan hasil tajam dan warna konsisten. Cocok untuk kebutuhan promosi, dokumen, dan materi acara — kirim file desainmu, kami yang produksi.',
+  'Print Sticker':'Stiker dengan potongan rapi mengikuti desain. Tahan untuk label produk, kemasan, dan branding — tinggal tempel, langsung kelihatan profesional.',
+  'Kalender':'Kalender custom dengan desain dan foto pilihanmu. Media promosi yang dilihat pelanggan setiap hari sepanjang tahun.',
+  'Spanduk & Banner':'Dicetak ukuran besar dengan warna mencolok dan bahan kuat untuk outdoor maupun indoor. Pas untuk promosi toko, event, dan pengumuman.',
+  'Large Format':'Cetak format besar resolusi tinggi, detail tetap tajam dari dekat. Cocok untuk display, dekorasi, dan kebutuhan visual berskala besar.',
+  'Perlengkapan Bisnis':'Perlengkapan bisnis custom dengan identitas brand kamu. Bikin usaha terlihat rapi dan terpercaya di mata pelanggan.',
+  'Photography':'Hasil cetak foto dengan warna akurat dan finishing rapi. Abadikan momen penting jadi pajangan yang layak dipamerkan.',
+  'Merchandise':'Merchandise custom untuk souvenir, hadiah, dan promosi brand. Desain bebas, hasil cetak awet dan tidak mudah pudar.',
+  'Packaging':'Kemasan custom yang bikin produkmu naik kelas. Desain mengikuti brand, bahan kokoh untuk pengiriman dan display toko.',
+  'Offset Printing':'Produksi offset untuk jumlah besar dengan biaya per pcs yang jauh lebih hemat. Warna stabil dari lembar pertama sampai terakhir.',
+};
+function descFor(p:any):string{
+  return `${p.name} — ${DESC[p.cat]||'Produk percetakan berkualitas dengan harga transparan per kota.'} Estimasi pengerjaan ${p.eta}.`;
+}
+function statusFor(p:any,city:CityKey):StockStatus{
+  if(p[city].available)return'tersedia';
+  return (COMING_SOON[p.id]||[]).includes(city)?'coming-soon':'sold-out';
+}
+export const SEED:Product[]=RAW.map(p=>({
+  id:p.id,name:p.name,cat:p.cat,sub:p.sub,unit:p.unit,eta:p.eta,desc:descFor(p),
+  semarang:{status:statusFor(p,'semarang'),price:p.semarang.price},
+  solo:{status:statusFor(p,'solo'),price:p.solo.price},
+}));
