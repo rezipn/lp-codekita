@@ -295,6 +295,11 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
   const cityLabel=city==='semarang'?'Semarang':'Solo';
   return <div className="page">
     <header className="hero">
+      {/* GradientBlob gaya Framer: blob olive/lime blur bergerak, murni CSS ringan */}
+      <div className="hero-blobs" aria-hidden>
+        <i className="blob blob-1"/><i className="blob blob-2"/>
+        <i className="blob blob-3"/><i className="blob blob-4"/>
+      </div>
       <svg className="hero-lines" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" aria-hidden>
         <circle cx="900" cy="120" r="260"/><circle cx="900" cy="120" r="180"/><circle cx="180" cy="520" r="220"/>
         <path d="M0 480 L1200 180"/></svg>
