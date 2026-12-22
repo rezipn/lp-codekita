@@ -148,14 +148,14 @@ backdrop-filter:blur(12px);color:#fff;display:flex;flex-direction:column;gap:6px
 /* Sections */
 .section{padding:88px 0}
 .section.alt{background:#fff}
-/* Transisi katalog -> fitur: gradasi hijau muda menyeberangi sambungan section.
-   Katalog berakhir dan fitur mulai di warna yang sama persis (#edf3d8), lalu
-   fitur melebur ke putih — tidak ada garis batas yang terlihat. */
+/* Transisi katalog -> fitur: gradasi abu menyeberangi sambungan section.
+   Katalog berakhir dan fitur mulai di warna abu yang sama persis (#eaeae8),
+   lalu fitur melebur ke putih — tidak ada garis batas yang terlihat. */
 #katalog{background:linear-gradient(180deg,var(--off) 0,var(--off) calc(100% - 460px),
-#f6f8ec calc(100% - 360px),#f1f5df calc(100% - 260px),#eef4da calc(100% - 170px),
-#edf3d8 calc(100% - 80px),#edf3d8 100%)}
-#fitur{background:linear-gradient(180deg,#edf3d8 0,#f0f5de 90px,#f4f8e8 190px,
-#f8faf0 300px,#fcfdf9 420px,#fff 540px)}
+#f5f5f3 calc(100% - 360px),#f1f1ef calc(100% - 260px),#ededeb calc(100% - 170px),
+#eaeae8 calc(100% - 80px),#eaeae8 100%)}
+#fitur{background:linear-gradient(180deg,#eaeae8 0,#eeeeec 90px,#f3f3f1 190px,
+#f8f8f7 300px,#fcfcfc 420px,#fff 540px)}
 /* Katalog: garis tipis hijau dekoratif (lingkaran + garis vertikal + sapuan diagonal),
    memudar di tepi atas/bawah supaya tidak membentuk garis batas section */
 #katalog{position:relative;overflow:hidden}
