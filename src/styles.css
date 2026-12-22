@@ -249,7 +249,11 @@ transition:color .35s,border-color .35s,transform .35s var(--spring),background 
 .card:hover .art svg,.mini:hover .art svg{transform:scale(1.12) rotate(-2deg) translateY(-3px)}
 .art span{position:absolute;left:14px;bottom:10px;font-size:11px;letter-spacing:.08em;color:var(--olive);
 background:rgba(255,255,255,.78);padding:3px 9px;border-radius:999px;font-weight:600;backdrop-filter:blur(4px)}
-.art.st-sold-out svg{filter:grayscale(.85);opacity:.55}
+.art-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;
+transition:transform .6s var(--spring),filter .4s;animation:popIn .45s var(--ease) both}
+.card:hover .art-img,.mini:hover .art-img{transform:scale(1.08)}
+.art.st-sold-out svg,.art.st-sold-out .art-img{filter:grayscale(.85);opacity:.55}
+.art.st-coming-soon .art-img{filter:saturate(.75) brightness(1.04)}
 .art.st-coming-soon::before{content:'';position:absolute;inset:0;
 background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);
 background-size:220% 100%;animation:shimmer 2.6s ease-in-out infinite}
@@ -418,6 +422,28 @@ td small{display:block;color:var(--mut);margin-top:3px}
 .price-input{width:130px;border-radius:10px;padding:9px 12px;transition:border-color .3s,box-shadow .3s}
 .price-input:focus{border-color:var(--lime);box-shadow:0 0 0 4px rgba(141,170,42,.16)}
 .row-actions{display:flex;gap:8px}
+.admin-product{display:flex;gap:14px;align-items:center;min-width:280px}
+.admin-thumb{flex:none;width:82px;padding:0;border-radius:14px;overflow:hidden;
+border:1px solid var(--line);transition:transform .35s var(--spring),box-shadow .35s,border-color .35s}
+.admin-thumb:hover{transform:translateY(-2px) scale(1.03);border-color:var(--lime);
+box-shadow:0 10px 22px rgba(43,51,0,.16)}
+.admin-thumb .art{height:60px}
+.admin-thumb .art svg{width:64px;height:48px}
+.admin-thumb .art span{display:none}
+.upload-box{display:grid;grid-template-columns:190px 1fr;gap:16px;align-items:center;
+border:1.5px dashed #c4cf9d;border-radius:18px;padding:14px;background:#fbfcf4;
+transition:border-color .3s,background .3s,box-shadow .3s}
+.upload-box.drag{border-color:var(--lime);background:#f0f6dc;box-shadow:0 0 0 5px rgba(141,170,42,.18)}
+.upload-preview .art{height:138px;border-radius:14px}
+.upload-preview .art svg{width:130px;height:96px}
+.upload-side{display:flex;flex-direction:column;gap:7px;font-weight:400}
+.upload-side b{font-size:15px}
+.upload-side span{color:var(--mut);font-size:13.5px;line-height:1.55}
+.upload-side small{color:var(--mut);font-size:12px;line-height:1.5;font-weight:400}
+.upload-actions{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0}
+.upload-actions .pill{width:auto}
+.upload-actions .pill:disabled{opacity:.55;cursor:wait}
+.upload-error{color:#b3261e!important;font-weight:700!important}
 .modal-bg{position:fixed;inset:0;background:rgba(22,26,4,.55);display:grid;place-items:center;padding:18px;z-index:60;
 overflow-y:auto;animation:bgIn var(--anim) ease both;backdrop-filter:blur(4px)}
 .modal{background:#fff;border-radius:24px;padding:30px;width:100%;max-width:620px;display:flex;flex-direction:column;
@@ -564,6 +590,9 @@ a.wa-admin:hover .wa-admin-go{transform:translateX(4px);background:#25d366;color
   .tabs button{padding:10px 16px;font-size:13.5px}
   .toolbar .pill-select{flex:1;justify-content:center}
   .toggle-pill{flex:1;justify-content:center}
+  .upload-box{grid-template-columns:1fr}
+  .upload-preview .art{height:170px}
+  .modal{padding:22px}
 }
 
 /* Reduced motion: semua animasi mati, konten langsung tampil */

@@ -4,7 +4,7 @@ import {CITIES,SEED,STATUS_LABEL,type CityKey,type Product,type StockStatus} fro
 
 const rp=(n:number)=>'Rp'+Math.round(n||0).toLocaleString('id-ID');
 const load=<T,>(k:string,d:T):T=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}};
-const save=(k:string,v:any)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const save=(k:string,v:any):boolean=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
 const HUES=['#eef3d8','#e9f0e2','#f5efdc','#e6efe9','#f1ead9','#eaf0f2'];
 const hue=(s:string)=>HUES[[...s].reduce((a,c)=>a+c.charCodeAt(0),0)%HUES.length];
 const reduced=()=>typeof matchMedia!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -30,7 +30,9 @@ function normalize(old:any[]):Product[]{
       status:(p[c]?.status||(p[c]?.available?'tersedia':seed?.[c].status||'sold-out')) as StockStatus,
       price:Number(p[c]?.price??seed?.[c].price??0),
     });
-    return {...seed,...p,desc:p.desc||seed?.desc||'',semarang:city('semarang'),solo:city('solo')};
+    return {...seed,...p,desc:p.desc||seed?.desc||'',
+      image:typeof p.image==='string'&&p.image.startsWith('data:image/')?p.image:undefined,
+      semarang:city('semarang'),solo:city('solo')};
   });
 }
 
@@ -191,9 +193,13 @@ export default function App(){
   const [toast,setToast]=useState('');
   useScrollFx();
   useEffect(()=>{const f=()=>{setRoute(location.hash.replace(/^#\/?/,'')||'home');window.scrollTo({top:0})};addEventListener('hashchange',f);return()=>removeEventListener('hashchange',f)},[]);
-  useEffect(()=>save('lp-codekita-products-v1',products),[products]);
-  useEffect(()=>save('lp-codekita-settings-v1',settings),[settings]);
-  const say=(m:string)=>{setToast(m);window.setTimeout(()=>setToast(''),2600)};
+  const say=(m:string)=>{setToast(m);window.setTimeout(()=>setToast(''),3200)};
+  useEffect(()=>{
+    if(!save('lp-codekita-products-v1',products))
+      say('Penyimpanan lokal browser penuh — gambar terakhir mungkin tidak tersimpan. Hapus gambar produk lain atau pakai gambar lebih kecil.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[products]);
+  useEffect(()=>{save('lp-codekita-settings-v1',settings)},[settings]);
   return <>
     <div className="scroll-progress" aria-hidden/>
     {route==='admin'
@@ -272,12 +278,46 @@ function ArtShape({p}:{p:Product}){
     <rect x="34" y="53" width="26" height="5" rx="2.5" fill={o} fillOpacity=".35"/>
     <rect x="34" y="62" width="30" height="5" rx="2.5" fill={o} fillOpacity=".2"/></>;
 }
+/* Gambar upload admin (data URL lokal) menggantikan SVG sample di katalog,
+   mini-card fitur, bubble WA, dan thumbnail admin. Tanpa gambar -> SVG per kategori. */
 function Art({p,status}:{p:Product;status?:StockStatus}){
-  return <div className={'art'+(status?' st-'+status:'')} style={{background:hue(p.cat+p.name)}} aria-hidden>
-    <svg viewBox="0 0 120 90"><ArtShape p={p}/></svg>
+  return <div className={'art'+(p.image?' has-image':'')+(status?' st-'+status:'')}
+    style={p.image?undefined:{background:hue(p.cat+p.name)}} aria-hidden>
+    {p.image
+      ? <img className="art-img" src={p.image} alt="" loading="lazy"/>
+      : <svg viewBox="0 0 120 90"><ArtShape p={p}/></svg>}
     <span>{p.sub}</span>
     {status&&status!=='tersedia'&&<b className={'ribbon '+status}>{STATUS_LABEL[status]}</b>}
   </div>;
+}
+
+/* Upload gambar produk: dikecilkan + dikompres di browser (maks 1000px, WebP/JPEG)
+   supaya muat di localStorage demo. Untuk produksi multi-admin, file ini nantinya
+   diunggah ke storage backend (mis. Supabase Storage), bukan localStorage. */
+async function fileToProductImage(file:File):Promise<string>{
+  if(!file.type.startsWith('image/'))throw new Error('File harus berupa gambar (JPG, PNG, atau WebP).');
+  if(file.size>10*1024*1024)throw new Error('Gambar terlalu besar, maksimal 10 MB.');
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise<HTMLImageElement>((res,rej)=>{
+      const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('Gambar tidak bisa dibaca. Coba file lain.'));i.src=url;
+    });
+    const scale=Math.min(1,1000/Math.max(img.naturalWidth,img.naturalHeight));
+    const w=Math.max(1,Math.round(img.naturalWidth*scale));
+    const h=Math.max(1,Math.round(img.naturalHeight*scale));
+    const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+    const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Browser tidak mendukung proses gambar.');
+    ctx.drawImage(img,0,0,w,h);
+    let out=canvas.toDataURL('image/webp',.82);
+    if(!out.startsWith('data:image/webp')){
+      ctx.globalCompositeOperation='destination-over';
+      ctx.fillStyle='#ffffff';ctx.fillRect(0,0,w,h);
+      out=canvas.toDataURL('image/jpeg',.82);
+    }
+    if(out.length>900_000)out=canvas.toDataURL(out.startsWith('data:image/webp')?'image/webp':'image/jpeg',.62);
+    if(out.length>1_600_000)throw new Error('Gambar masih terlalu besar setelah dikompres. Pakai gambar yang lebih kecil.');
+    return out;
+  }finally{URL.revokeObjectURL(url)}
 }
 
 
@@ -611,6 +651,21 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
   const [q,setQ]=useState('');const [cityFilter,setCityFilter]=useState<'semua'|CityKey>('semua');
   const [editing,setEditing]=useState<Product|null>(null);
   const [confirmDel,setConfirmDel]=useState<Product|null>(null);
+  const [imgBusy,setImgBusy]=useState(false);
+  const [imgError,setImgError]=useState('');
+  const [imgDrag,setImgDrag]=useState(false);
+  const imgInput=useRef<HTMLInputElement|null>(null);
+  const openEdit=(p:Product)=>{setImgError('');setImgDrag(false);setEditing(JSON.parse(JSON.stringify(p)))};
+  const handleImage=async(file?:File|null)=>{
+    if(!file||!editing)return;
+    setImgBusy(true);setImgError('');
+    try{
+      const image=await fileToProductImage(file);
+      setEditing(cur=>cur?{...cur,image}:cur);
+      say('Gambar siap — klik Simpan Produk, gambar langsung tampil di katalog landing.');
+    }catch(e:any){setImgError(e?.message||'Gambar gagal diunggah. Coba file lain.')}
+    finally{setImgBusy(false);if(imgInput.current)imgInput.current.value=''}
+  };
   const list=products.filter((p:Product)=>(!q||(p.name+' '+p.cat+' '+p.sub+' '+p.desc).toLowerCase().includes(q.toLowerCase()))&&
     (cityFilter==='semua'||p[cityFilter].status==='tersedia'));
   useReveal(list.length+'|'+q+'|'+cityFilter,true);
@@ -624,7 +679,7 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
     if(!editing.name.trim()){say('Nama produk wajib diisi');return}
     const item={...editing,desc:editing.desc.trim()||`${editing.name} — produk percetakan ${settings.brand}, estimasi ${editing.eta}.`};
     setProducts((ps:Product[])=>ps.some(p=>p.id===item.id)?ps.map(p=>p.id===item.id?item:p):[item,...ps]);
-    say('Produk tersimpan');setEditing(null);
+    say(item.image?'Produk + gambar tersimpan — gambar tampil di katalog landing':'Produk tersimpan');setEditing(null);
   };
   const statusSelect=(p:Product,c:CityKey)=>
     <PillSelect variant="status" tone={p[c].status} value={p[c].status} options={STATUS_OPTIONS}
@@ -638,7 +693,7 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
     </div></header>
     <div className="wrap">
       <h1 className="rv">Kelola Katalog</h1>
-      <p className="admin-sub rv">Update status (Tersedia / Sold Out / Coming Soon), harga, dan deskripsi per kota (Semarang & Solo). Perubahan langsung tampil di landing page pada browser ini. Untuk produksi multi-admin perlu backend/database.</p>
+      <p className="admin-sub rv">Update gambar, status (Tersedia / Sold Out / Coming Soon), harga, dan deskripsi per kota (Semarang & Solo). Klik Edit untuk upload gambar produk — gambar menggantikan ilustrasi SVG dan langsung tampil di katalog landing pada browser ini. Untuk produksi multi-admin perlu backend/database + storage gambar.</p>
       <div className="stats admin-stats">
         {[[products.length,'Total produk'],
           [products.filter((p:Product)=>p.semarang.status==='tersedia').length,'Tersedia di Semarang'],
@@ -668,12 +723,19 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
           {value:'semarang',label:'Tersedia di Semarang',icon:'●',tone:'tersedia'},
           {value:'solo',label:'Tersedia di Solo',icon:'●',tone:'tersedia'},
         ]}/>
-        <button className="pill dark" onClick={()=>setEditing(blank())}>+ Tambah Produk</button>
+        <button className="pill dark" onClick={()=>openEdit(blank())}>+ Tambah Produk</button>
       </div>
       <div className="table-wrap rv"><table>
         <thead><tr><th>Produk</th><th>Status Semarang</th><th>Harga Semarang</th><th>Status Solo</th><th>Harga Solo</th><th>Aksi</th></tr></thead>
         <tbody>{list.map((p:Product,i:number)=><tr key={p.id} className="row-anim" style={{animationDelay:(Math.min(i,14)*35)+'ms'}}>
-          <td><b>{p.name}</b><small>{p.cat} · {p.sub} · /{p.unit}</small><small className="td-desc">{p.desc}</small></td>
+          <td><div className="admin-product">
+            <button type="button" className="admin-thumb" onClick={()=>openEdit(p)}
+              aria-label={`Edit ${p.name}, upload gambar produk`} title="Klik untuk edit / upload gambar">
+              <Art p={p}/>
+            </button>
+            <div><b>{p.name}</b><small>{p.cat} · {p.sub} · /{p.unit}{p.image?' · gambar upload':' · ilustrasi SVG'}</small>
+            <small className="td-desc">{p.desc}</small></div>
+          </div></td>
           <td>{statusSelect(p,'semarang')}</td>
           <td><input className="price-input" type="number" min="0" value={p.semarang.price} aria-label={`Harga ${p.name} di Semarang`}
             onChange={e=>patch(p.id,x=>{x.semarang.price=Number(e.target.value)||0;return x})}/></td>
@@ -681,7 +743,7 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
           <td><input className="price-input" type="number" min="0" value={p.solo.price} aria-label={`Harga ${p.name} di Solo`}
             onChange={e=>patch(p.id,x=>{x.solo.price=Number(e.target.value)||0;return x})}/></td>
           <td><div className="row-actions">
-            <button className="pill outline small" onClick={()=>setEditing(JSON.parse(JSON.stringify(p)))}>Edit</button>
+            <button className="pill outline small" onClick={()=>openEdit(p)}>Edit</button>
             <button className="pill danger small" onClick={()=>setConfirmDel(p)}>Hapus</button>
           </div></td>
         </tr>)}</tbody>
@@ -694,6 +756,29 @@ function Admin({products,setProducts,settings,setSettings,say}:any){
       <label>Deskripsi produk<textarea rows={3} value={editing.desc}
         onChange={e=>setEditing({...editing,desc:e.target.value})}
         placeholder="Jelaskan bahan, keunggulan, dan cocok untuk apa…"/></label>
+      <div className="modal-field">Gambar produk
+        <div className={'upload-box'+(imgDrag?' drag':'')}
+          onDragOver={e=>{e.preventDefault();setImgDrag(true)}}
+          onDragLeave={()=>setImgDrag(false)}
+          onDrop={e=>{e.preventDefault();setImgDrag(false);handleImage(e.dataTransfer.files?.[0])}}>
+          <div className="upload-preview"><Art p={editing}/></div>
+          <div className="upload-side">
+            <b>{editing.image?'Gambar upload tampil di katalog':'Masih ilustrasi SVG sample'}</b>
+            <span>Upload foto produk asli — preview di sini, lalu tampil menggantikan SVG di katalog landing, kartu fitur, dan bubble WhatsApp.</span>
+            <div className="upload-actions">
+              <button type="button" className="pill dark small" disabled={imgBusy}
+                onClick={()=>imgInput.current?.click()}>
+                {imgBusy?'Memproses…':editing.image?'Ganti Gambar':'Upload Gambar'}</button>
+              {editing.image&&<button type="button" className="pill outline small" disabled={imgBusy}
+                onClick={()=>{setEditing({...editing,image:undefined});setImgError('')}}>Hapus, pakai SVG lagi</button>}
+            </div>
+            <small>JPG / PNG / WebP, maks 10 MB, atau seret file ke kotak ini. Gambar otomatis dikecilkan & dikompres, tersimpan lokal di browser demo ini.</small>
+            {imgError&&<small className="upload-error" role="alert">{imgError}</small>}
+          </div>
+          <input ref={imgInput} type="file" accept="image/*" hidden aria-label="Upload gambar produk"
+            onChange={e=>handleImage(e.target.files?.[0])}/>
+        </div>
+      </div>
       <div className="form-2">
         <label>Kategori<input value={editing.cat} onChange={e=>setEditing({...editing,cat:e.target.value})} list="cats"/>
           <datalist id="cats">{([...new Set(products.map((p:Product)=>p.cat))] as string[]).map((c:string)=><option key={c} value={c}/>)}</datalist></label>

@@ -1,7 +1,7 @@
 export type CityKey='semarang'|'solo';
 export type StockStatus='tersedia'|'sold-out'|'coming-soon';
 export type CityStock={status:StockStatus;price:number};
-export type Product={id:string;name:string;cat:string;sub:string;unit:string;eta:string;desc:string;semarang:CityStock;solo:CityStock};
+export type Product={id:string;name:string;cat:string;sub:string;unit:string;eta:string;desc:string;image?:string;semarang:CityStock;solo:CityStock};
 export const STATUS_LABEL:Record<StockStatus,string>={tersedia:'Tersedia','sold-out':'Sold Out','coming-soon':'Coming Soon'};
 export const CITIES:{key:CityKey;label:string;branch:string}[]=[
  {key:'semarang',label:'Semarang',branch:'Gayamsari & Sriwijaya'},
