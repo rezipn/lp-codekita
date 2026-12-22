@@ -9,6 +9,64 @@ const HUES=['#eef3d8','#e9f0e2','#f5efdc','#e6efe9','#f1ead9','#eaf0f2'];
 const hue=(s:string)=>HUES[[...s].reduce((a,c)=>a+c.charCodeAt(0),0)%HUES.length];
 const reduced=()=>typeof matchMedia!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/* Hero shader gaya "Defy + Static": pita pelangi mengalir di hitam + grain, WebGL ringan.
+   Render setengah resolusi, berhenti saat hero tak terlihat / tab sembunyi. */
+function ShaderHero(){
+  const ref=useRef<HTMLCanvasElement|null>(null);
+  useEffect(()=>{
+    const cv=ref.current;if(!cv)return;
+    const gl=cv.getContext('webgl',{antialias:false,alpha:false});
+    if(!gl)return; // fallback: background hitam CSS
+    const vs='attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+    const fs=`precision highp float;uniform vec2 r;uniform float t;
+    float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+    vec3 pal(float x){return .5+.5*cos(6.28318*(x+vec3(0.,.33,.67)));}
+    void main(){
+      vec2 uv=(gl_FragCoord.xy*2.-r)/min(r.x,r.y);
+      float tm=t*.14;
+      vec2 q=uv;
+      q.x+=.22*sin(q.y*1.5+tm*2.0);
+      float d=q.y+.52*sin(q.x*1.02+tm*1.35)+.17*sin(q.x*2.35-tm*.9); // pita S mengalir
+      float band=exp(-d*d*5.2);
+      float core=exp(-d*d*24.);
+      vec3 col=pal(d*1.05-tm*.42)*band*1.05;
+      col+=vec3(1.,.97,.92)*core*.7;             // inti putih terang
+      float d2=q.y+1.18+.34*sin(q.x*1.5-tm*1.8); // pita kedua tipis di bawah
+      col+=pal(d2*1.1-tm*.6+.45)*exp(-d2*d2*9.)*.5;
+      col*= .92+.08*sin(uv.x*3.+tm*3.);          // napas cahaya
+      float vig=smoothstep(1.9,.35,length(uv*vec2(.72,1.)));
+      col*=mix(.45,1.,vig);
+      col+=(hash(gl_FragCoord.xy+fract(t)*371.)-.5)*.055; // grain static
+      gl_FragColor=vec4(col,1.);
+    }`;
+    const sh=(ty:number,src:string)=>{const o=gl.createShader(ty)!;gl.shaderSource(o,src);gl.compileShader(o);return o};
+    const pr=gl.createProgram()!;
+    gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));
+    gl.linkProgram(pr);gl.useProgram(pr);
+    const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+    const uR=gl.getUniformLocation(pr,'r'),uT=gl.getUniformLocation(pr,'t');
+    const size=()=>{const w=cv.clientWidth||1,h=cv.clientHeight||1,s=.55;
+      cv.width=Math.max(2,Math.round(w*s));cv.height=Math.max(2,Math.round(h*s));
+      gl.viewport(0,0,cv.width,cv.height)};
+    size();addEventListener('resize',size);
+    let raf=0,visible=true;const t0=performance.now();
+    const draw=(now:number)=>{gl.uniform2f(uR,cv.width,cv.height);
+      gl.uniform1f(uT,reduced()?14:(now-t0)/1000);gl.drawArrays(gl.TRIANGLES,0,3)};
+    const loop=(now:number)=>{if(!visible||document.hidden){raf=0;return}draw(now);raf=requestAnimationFrame(loop)};
+    const kick=()=>{if(!raf&&visible&&!document.hidden)raf=requestAnimationFrame(loop)};
+    if(reduced())draw(0);else kick();
+    const io=new IntersectionObserver(es=>{visible=es[0].isIntersecting;if(visible&&!reduced())kick()});
+    io.observe(cv);
+    const onVis=()=>{if(!document.hidden&&!reduced())kick()};
+    document.addEventListener('visibilitychange',onVis);
+    return()=>{cancelAnimationFrame(raf);io.disconnect();removeEventListener('resize',size);
+      document.removeEventListener('visibilitychange',onVis)};
+  },[]);
+  return <canvas ref={ref} className="hero-shader" aria-hidden/>;
+}
+
 type Settings={brand:string;waSemarang:string;waSolo:string};
 const DEF_SETTINGS:Settings={brand:'Codekita',waSemarang:'6281234567890',waSolo:'6281234567891'};
 /* Migrasi settings lama (satu nomor wa) -> nomor per kota */
@@ -427,14 +485,8 @@ function Landing({products,settings}:{products:Product[];settings:Settings}){
   const cityLabel=city==='semarang'?'Semarang':'Solo';
   return <div className="page">
     <header className="hero">
-      {/* GradientBlob gaya Framer: blob olive/lime blur bergerak, murni CSS ringan */}
-      <div className="hero-blobs" aria-hidden>
-        <i className="blob blob-1"/><i className="blob blob-2"/>
-        <i className="blob blob-3"/><i className="blob blob-4"/>
-      </div>
-      <svg className="hero-lines" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" aria-hidden>
-        <circle cx="900" cy="120" r="260"/><circle cx="900" cy="120" r="180"/><circle cx="180" cy="520" r="220"/>
-        <path d="M0 480 L1200 180"/></svg>
+      <ShaderHero/>
+      <div className="hero-veil" aria-hidden/>
       <div className="wrap">
         <nav className="nav anim-drop">
           <a className="logo" href="#/home"><img src="logo.svg" alt=""/><b>{settings.brand}</b></a>
