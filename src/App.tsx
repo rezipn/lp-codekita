@@ -20,7 +20,14 @@ function ShaderHero(){
     const vs='attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
     const fs=`precision highp float;uniform vec2 r;uniform float t;
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-    vec3 pal(float x){return .5+.5*cos(6.28318*(x+vec3(0.,.33,.67)));}
+    vec3 pal(float x){ // gradasi menyambung: olive gelap -> lime -> lime muda -> putih -> olive
+      x=fract(x);
+      vec3 c1=vec3(.10,.14,.01),c2=vec3(.55,.67,.16),c3=vec3(.72,.85,.31),c4=vec3(1.,1.,.97);
+      vec3 col=mix(c1,c2,smoothstep(0.,.38,x));
+      col=mix(col,c3,smoothstep(.38,.62,x));
+      col=mix(col,c4,smoothstep(.62,.82,x));
+      col=mix(col,c1,smoothstep(.82,1.,x));
+      return col;}
     void main(){
       vec2 uv=(gl_FragCoord.xy*2.-r)/min(r.x,r.y);
       float tm=t*.14;
@@ -29,10 +36,10 @@ function ShaderHero(){
       float d=q.y+.52*sin(q.x*1.02+tm*1.35)+.17*sin(q.x*2.35-tm*.9); // pita S mengalir
       float band=exp(-d*d*5.2);
       float core=exp(-d*d*24.);
-      vec3 col=pal(d*1.05-tm*.42)*band*1.05;
+      vec3 col=vec3(.035,.05,.008)+pal(.52+d*.62-tm*.10)*band*1.02;
       col+=vec3(1.,.97,.92)*core*.7;             // inti putih terang
       float d2=q.y+1.18+.34*sin(q.x*1.5-tm*1.8); // pita kedua tipis di bawah
-      col+=pal(d2*1.1-tm*.6+.45)*exp(-d2*d2*9.)*.5;
+      col+=pal(.58+d2*.62-tm*.12)*exp(-d2*d2*9.)*.5;
       col*= .92+.08*sin(uv.x*3.+tm*3.);          // napas cahaya
       float vig=smoothstep(1.9,.35,length(uv*vec2(.72,1.)));
       col*=mix(.45,1.,vig);
